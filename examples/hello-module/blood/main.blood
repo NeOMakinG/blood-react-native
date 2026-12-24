@@ -3,7 +3,25 @@ namespace blood_hello;
 @export("bhello_add")
 pub fn add(a: i32, b: i32) -> i32 { a + b }
 
+@export("bhello_noop")
+pub fn noop() -> i32 { 0 }
+
+/// FNV-1a over a byte buffer (benchmark workload).
+@export("bhello_fnv1a")
+pub fn fnv1a(data: [u8]) -> u32 {
+    let h: u32 = 2166136261u32
+    for i: u64 in 0..data.len() {
+        h = (h ^ data[i].to_u32()).wrapping_mul(16777619u32)
+    }
+    h
+}
+
 pub fn main() {}
 
 test "add sums" { assert add(40, 2) == 42 }
 test "add negative" { assert add(-5, 2) == -3 }
+
+test "fnv1a known vector" {
+    let v: Vec<u8> = [97u8]
+    assert fnv1a(v) == 3826002220u32
+}

@@ -15,6 +15,10 @@ namespace margelo::nitro::blood {
     // load custom methods/properties
     registerHybrids(this, [](Prototype& prototype) {
       prototype.registerHybridMethod("add", &HybridHelloSpec::add);
+      prototype.registerHybridMethod("noop", &HybridHelloSpec::noop);
+      prototype.registerHybridMethod("fnv1a", &HybridHelloSpec::fnv1a);
+      prototype.registerHybridMethod("noopCpp", &HybridHelloSpec::noopCpp);
+      prototype.registerHybridMethod("fnv1aCpp", &HybridHelloSpec::fnv1aCpp);
     });
   }
 

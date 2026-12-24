@@ -23,6 +23,8 @@ extern "C" {
 #endif
 
 extern int32_t bhello_add(int32_t a, int32_t b);
+extern uint32_t bhello_fnv1a(const uint8_t *data_ptr, size_t data_len);
+extern int32_t bhello_noop(void);
 
 /* Embedding runtime: a foreign thread registers its exit hook (its arena is adopted
    by its first allocation), and every refused call leaves a zero sentinel plus this

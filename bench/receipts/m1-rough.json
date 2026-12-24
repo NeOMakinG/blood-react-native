@@ -1,0 +1,13 @@
+{
+  "date": "2026-12-24",
+  "note": "Rough M1 overhead benchmark, release builds, median of 9 runs; min..max ranges are only in the iOS screenshot (README quotes the ones shown there). Android numbers are from an x86_64 emulator running the arm64 app through binary translation: NOT device numbers. iOS numbers are from the Apple Silicon iOS Simulator (host CPU speed), not a device.",
+  "blood": "0.0.22", "nitro": "0.37.2", "expo": "57", "rn": "0.86.3", "engine": "hermes", "build": "Release configuration (iOS: xcodebuild Release; Android: assembleRelease, C++ -O2); Blood default optimisation",
+  "android_emulator_arm64_translated": {
+    "noop_js_ns": 30, "noop_nitro_cpp_ns": 547, "noop_blood_ns": 597,
+    "fnv1a_1MB_js_ms": 216.386, "fnv1a_1MB_nitro_cpp_ms": 1.114, "fnv1a_1MB_blood_ms": 1.123
+  },
+  "ios_simulator_apple_silicon": {
+    "noop_js_ns": 10, "noop_nitro_cpp_ns": 68, "noop_blood_ns": 71,
+    "fnv1a_1MB_js_ms": 47.230, "fnv1a_1MB_nitro_cpp_ms": 1.067, "fnv1a_1MB_blood_ms": 1.067
+  }
+}

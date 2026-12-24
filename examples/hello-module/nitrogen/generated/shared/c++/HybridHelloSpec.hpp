@@ -15,7 +15,7 @@
 
 
 
-
+#include <NitroModules/ArrayBuffer.hpp>
 
 namespace margelo::nitro::blood {
 
@@ -49,6 +49,10 @@ namespace margelo::nitro::blood {
     public:
       // Methods
       virtual double add(double a, double b) = 0;
+      virtual double noop() = 0;
+      virtual double fnv1a(const std::shared_ptr<ArrayBuffer>& data) = 0;
+      virtual double noopCpp() = 0;
+      virtual double fnv1aCpp(const std::shared_ptr<ArrayBuffer>& data) = 0;
 
     protected:
       // Hybrid Setup

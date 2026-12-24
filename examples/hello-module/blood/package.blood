@@ -1,0 +1,5 @@
+Package {
+    name: "blood_hello",
+    entry: "blood_hello.main",
+    ffi: Ffi { symbols: ["bhello_*"] },
+}

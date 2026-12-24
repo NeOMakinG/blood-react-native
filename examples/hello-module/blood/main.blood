@@ -1,0 +1,9 @@
+namespace blood_hello;
+
+@export("bhello_add")
+pub fn add(a: i32, b: i32) -> i32 { a + b }
+
+pub fn main() {}
+
+test "add sums" { assert add(40, 2) == 42 }
+test "add negative" { assert add(-5, 2) == -3 }

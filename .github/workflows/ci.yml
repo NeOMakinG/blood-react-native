@@ -1,0 +1,39 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  BLOOD_VERSION: 0.0.22
+
+jobs:
+  blood-and-specs:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Install Blood
+        run: |
+          curl -fsSLO https://github.com/anomalyco/blood/raw/v${BLOOD_VERSION}/tools/install/install.sh
+          sh install.sh --version "$BLOOD_VERSION"
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+      - name: blood test (hello module)
+        run: cd examples/hello-module/blood && blood test
+      - name: C++ glue tests against the real Blood library
+        run: sudo apt-get install -y g++ >/dev/null && examples/hello-module/tests/run.sh
+      - name: blood build (host cdylib + header drift check)
+        run: |
+          cd examples/hello-module/blood
+          blood build . --emit cdylib --emit-header /tmp/bhello.h -o /tmp/libbhello.so
+          diff /tmp/bhello.h ../cpp/bhello.h
+      - name: nitrogen specs are up to date and typecheck
+        run: |
+          cd examples/hello-module
+          npm ci
+          npm run specs
+          test -z "$(git status --porcelain -- nitrogen)"

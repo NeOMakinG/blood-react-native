@@ -1,0 +1,13 @@
+{
+  "moduleName": "Types",
+  "bloodDir": "blood",
+  "service": "blood_types.Types",
+  "layer": "blood_types.Types.Live",
+  "prefix": "btypes",
+  "rtPrefix": "types_runtime",
+  "headerName": "types-c.h",
+  "cxxNamespace": "acme.types",
+  "androidNamespace": "acme.types",
+  "iosModuleName": "BloodTypes",
+  "outputs": { "cppHeader": "native/HybridTypes.hpp", "cppSource": "native/src/HybridTypes.cpp" }
+}

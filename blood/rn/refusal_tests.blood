@@ -1,0 +1,160 @@
+/// What `@derive(rn.Module)` turns down, on hand-built schemas: a refused derive is a compile
+/// error, so it cannot sit in a test file.
+namespace rn.refusal_tests
+
+fn def(name: str, path: str, generic_path: str, move type_args: Vec<std.meta.Ty>, move shape: std.meta.DefShape) -> std.meta.DefInfo {
+    std.meta.DefInfo { name: name.clone(), has_origin: true, shape, path: path.clone(), generic_path: generic_path.clone(), type_args }
+}
+
+// Type indexes in `schema`.
+const UNIT: u64 = 0
+const I64: u64 = 1
+const I32: u64 = 2
+const U8: u64 = 3
+const SLICE_U8: u64 = 4
+const VEC_U8: u64 = 5
+const VEC_I32: u64 = 6
+const GENERIC: u64 = 7
+const SLICE_I32: u64 = 8
+const F16: u64 = 9
+// Error definition indexes.
+const LINEAR: u64 = 4
+const NOPE_A: u64 = 5
+const NOPE_B: u64 = 6
+const PRIV_FIELD: u64 = 7
+const PRIV_VARIANT: u64 = 8
+const PRIV_VARIANT_FIELD: u64 = 9
+
+fn field(name: str, private: bool) -> std.meta.Field {
+    std.meta.Field { name: name.clone(), ty: std.meta.Ty { id: I32 }, born: name.clone(), attrs: [], refined: .None, private }
+}
+
+fn schema(move shape: std.meta.DefShape) -> std.meta.Schema {
+    let empty: std.meta.DefShape = .Struct { linear: false, fields: [] }
+    std.meta.Schema {
+        target: std.meta.Def { id: 0 },
+        trait_def: std.meta.Def { id: 1 },
+        defs: [
+            def("Svc", "app.Svc", "", [], shape),
+            def("Module", "rn.Module", "", [], .Trait { fns: [] }),
+            def("Vec<u8>", "std.Vec<u8>", "std.Vec", [std.meta.Ty { id: U8 }], .Other),
+            def("Vec<i32>", "std.Vec<i32>", "std.Vec", [std.meta.Ty { id: I32 }], .Other),
+            def("Handle", "app.Handle", "", [], .Struct { linear: true, fields: [] }),
+            def("Nope", "a.Nope", "", [], empty.clone()),
+            def("Nope", "b.Nope", "", [], empty),
+            def("Sealed", "app.Sealed", "", [], .Struct { linear: false, fields: [field("code", false), field("why", true)] }),
+            def("Hidden", "app.Hidden", "", [], .Enum { linear: false, variants: [
+                std.meta.Variant { name: "Open", fields: [], attrs: [] },
+                std.meta.Variant { name: "Shut", fields: [], attrs: [], private: true },
+            ] }),
+            def("Inner", "app.Inner", "", [], .Enum { linear: false, variants: [
+                std.meta.Variant { name: "At", fields: [field("line", true)], attrs: [] },
+            ] }),
+        ],
+        types: [
+            .Unit, .Scalar { kind: .I64 }, .Scalar { kind: .I32 }, .Scalar { kind: .U8 },
+            .Slice { elem: std.meta.Ty { id: U8 } },
+            .Named { def: std.meta.Def { id: 2 }, args: [] },
+            .Named { def: std.meta.Def { id: 3 }, args: [] },
+            .Param { index: 0 },
+            .Slice { elem: std.meta.Ty { id: I32 } },
+            .Scalar { kind: .F16 },
+        ],
+        implemented: [],
+        uses: [],
+    }
+}
+
+fn op(name: str, param: Option<u64>, convention: std.meta.Convention, returns: u64, fails: Vec<u64>) -> std.meta.Schema {
+    op_named(name, "x", param, convention, returns, fails)
+}
+
+fn op_named(name: str, param_name: str, param: Option<u64>, convention: std.meta.Convention, returns: u64, fails: Vec<u64>) -> std.meta.Schema {
+    let params: Vec<std.meta.ParamSig> = match param {
+        .Some(id) => [param_sig(param_name, id, convention)],
+        .None => [],
+    }
+    service([op_sig(name, params, returns, fails)])
+}
+
+fn param_sig(name: str, id: u64, convention: std.meta.Convention) -> std.meta.ParamSig {
+    std.meta.ParamSig { name: name.clone(), ty: std.meta.Ty { id }, convention, attrs: [], refined: .None }
+}
+
+fn op_sig(name: str, move params: Vec<std.meta.ParamSig>, returns: u64, fails: Vec<u64>) -> std.meta.OpSig {
+    let sig = std.meta.FnSig {
+        name: name.clone(), params, return_type: std.meta.Ty { id: returns },
+        fails: [std.meta.Def { id } for id in fails], needs: [],
+    }
+    std.meta.OpSig { sig, suspends: false, attrs: [], doc: "" }
+}
+
+fn service(move ops: Vec<std.meta.OpSig>) -> std.meta.Schema {
+    schema(.Service { ops, mounts: [], attrs: [], doc: "" })
+}
+
+fn reason(s: std.meta.Schema) -> str {
+    match rn.derive_module(s) {
+        .Refuse { field, reason } => "$field: $reason",
+        _ => "accepted",
+    }
+}
+
+const ONLY: str = "supported: i8 i16 i32 u8 u16 u32 f32 f64 bool str, [u8] (parameter), Vec<u8> (return)"
+
+test "types that cannot cross are named" {
+    std.test.assert_eq_str("i64 param", reason(op("f", .Some(I64), .Read, UNIT, [])), "f: parameter `x`: `i64` is not supported yet (planned as JS bigint); use i32, u32 or f64")
+    std.test.assert_eq_str("i64 return", reason(op("f", .None, .Read, I64, [])), "f: return type: `i64` is not supported yet (planned as JS bigint); use i32, u32 or f64")
+    std.test.assert_eq_str("f16", reason(op("f", .None, .Read, F16, [])), "f: return type: `f16` cannot cross to JS ($ONLY)")
+    std.test.assert_eq_str("Vec<i32>", reason(op("f", .None, .Read, VEC_I32, [])), "f: return type: `std.Vec<i32>` cannot cross to JS ($ONLY)")
+    std.test.assert_eq_str("[i32]", reason(op("f", .Some(SLICE_I32), .Read, UNIT, [])), "f: parameter `x`: `[i32]` cannot cross to JS ($ONLY)")
+    std.test.assert_eq_str("unit param", reason(op("f", .Some(UNIT), .Read, UNIT, [])), "f: parameter `x`: `()` cannot cross to JS ($ONLY)")
+    std.test.assert_eq_str("generic", reason(op("f", .Some(GENERIC), .Read, UNIT, [])), "f: parameter `x`: generic operations are not supported")
+}
+
+test "bytes have one spelling per direction" {
+    std.test.assert_eq_str("Vec<u8> param", reason(op("f", .Some(VEC_U8), .Read, UNIT, [])), "f: parameter `x`: take `[u8]` instead of `Vec<u8>`")
+    std.test.assert_eq_str("[u8] return", reason(op("f", .None, .Read, SLICE_U8, [])), "f: return type: return `Vec<u8>` instead of `[u8]`")
+}
+
+test "mut and move parameters are refused" {
+    std.test.assert_eq_str("mut", reason(op("f", .Some(SLICE_U8), .Inout, UNIT, [])), "f: parameter `x`: `mut` and `move` parameters are not supported")
+    std.test.assert_eq_str("move", reason(op("f", .Some(I32), .Move, UNIT, [])), "f: parameter `x`: `mut` and `move` parameters are not supported")
+}
+
+test "reserved names are refused" {
+    std.test.assert_eq_str("interface", reason(op("interface", .None, .Read, UNIT, [])), "interface: the name `interface` is taken by the derived `rn_interface`; rename the operation")
+    std.test.assert_eq_str("rn_out", reason(op_named("f", "rn_out", .Some(I32), .Read, UNIT, [])), "f: parameter `rn_out`: names starting with `rn_` are reserved for the bridge; rename it")
+    std.test.assert_eq_str("rn_", reason(op("rn_read", .None, .Read, UNIT, [])), "rn_read: names starting with `rn_` are reserved for the bridge; rename the operation")
+}
+
+test "error types that JS could not tell apart or drop are refused" {
+    std.test.assert_eq_str("linear", reason(op("f", .None, .Read, UNIT, [LINEAR])), "f: error `app.Handle` is linear and cannot become a JS error")
+    std.test.assert_eq_str("same name", reason(op("f", .None, .Read, UNIT, [NOPE_A, NOPE_B])), "f: two error types are named `Nope`; JS tells errors apart by name")
+}
+
+const PRIVATE: str = "has `priv` fields or variants, which cannot cross next to other error types; make them public or let the operation fail with one type"
+
+/// A single private error is fine: `Vault` in module_tests.blood.
+test "private parts are refused next to another error type" {
+    std.test.assert_eq_str("field", reason(op("f", .None, .Read, UNIT, [NOPE_A, PRIV_FIELD])), "f: error `app.Sealed` $PRIVATE")
+    std.test.assert_eq_str("variant", reason(op("f", .None, .Read, UNIT, [PRIV_VARIANT, NOPE_A])), "f: error `app.Hidden` $PRIVATE")
+    std.test.assert_eq_str("variant field", reason(op("f", .None, .Read, UNIT, [NOPE_A, PRIV_VARIANT_FIELD])), "f: error `app.Inner` $PRIVATE")
+}
+
+fn two_ops(a: str, b: str) -> str { reason(service([op_sig(a, [], UNIT, []), op_sig(b, [], UNIT, [])])) }
+
+test "names that JS would spell the same are refused" {
+    std.test.assert_eq_str("snake and camel", two_ops("get_x", "getX"), ": operations `get_x` and `getX` are both `getX` in JS; rename one")
+    std.test.assert_eq_str("digit", two_ops("x1", "x_1"), ": operations `x1` and `x_1` are both `x1` in JS; rename one")
+    std.test.assert_eq_str("trailing", two_ops("get", "get_"), ": operations `get` and `get_` are both `get` in JS; rename one")
+    assert !two_ops("get", "_get").contains("in JS")
+    let params: Vec<std.meta.ParamSig> = [param_sig("max_len", I32, .Read), param_sig("maxLen", I32, .Read)]
+    std.test.assert_eq_str("parameters", reason(service([op_sig("f", params, UNIT, [])])), "f: parameters `max_len` and `maxLen` are both `maxLen` in JS; rename one")
+}
+
+test "only a service without mounts derives" {
+    std.test.assert_eq_str("struct", reason(schema(.Struct { linear: false, fields: [] })), ": rn.Module derives only on a `service`")
+    let mounted: std.meta.DefShape = .Service { ops: [], mounts: [std.meta.Mount { name: "tasks", service: std.meta.Def { id: 0 }, attrs: [] }], attrs: [], doc: "" }
+    std.test.assert_eq_str("mount", reason(schema(mounted)), "tasks: mounted services are not supported; declare the operations here")
+}

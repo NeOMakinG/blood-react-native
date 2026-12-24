@@ -1,13 +1,8 @@
 namespace blood_hello;
 
-@export("bhello_add")
 pub fn add(a: i32, b: i32) -> i32 { a + b }
 
-@export("bhello_noop")
-pub fn noop() -> i32 { 0 }
-
 /// FNV-1a over a byte buffer (benchmark workload).
-@export("bhello_fnv1a")
 pub fn fnv1a(data: [u8]) -> u32 {
     let h: u32 = 2166136261u32
     for i: u64 in 0..data.len() {
@@ -16,7 +11,44 @@ pub fn fnv1a(data: [u8]) -> u32 {
     h
 }
 
-pub fn main() {}
+/// Show text is the JS error message.
+@derive(Show)
+pub struct DivByZero {}
+
+/// What JS sees. exports.blood gives each operation its C symbol.
+@derive(rn.Module)
+pub service Hello {
+    fn add(a: i32, b: i32) -> i32
+    fn noop() -> i32
+    fn fnv1a(data: [u8]) -> u32
+    fn is_even(n: i32) -> bool
+    fn greet(name: str) -> str
+    fn reverse(data: [u8]) -> Vec<u8>
+    fn checked_div(a: i32, b: i32) -> i32 fails { DivByZero }
+}
+
+pub layer Hello.Live: Hello {
+    fn add(a: i32, b: i32) -> i32 { add(a, b) }
+    fn noop() -> i32 { 0 }
+    fn fnv1a(data: [u8]) -> u32 { fnv1a(data) }
+    fn is_even(n: i32) -> bool { n % 2 == 0 }
+    fn greet(name: str) -> str { "Hello, $name!" }
+    fn reverse(data: [u8]) -> Vec<u8> {
+        let out: Vec<u8> = []
+        for i in 0..data.len() { out.push(data[data.len() - 1 - i]) }
+        out
+    }
+    fn checked_div(a: i32, b: i32) -> i32 fails { DivByZero } {
+        if b == 0 { fail DivByZero {} }
+        a / b
+    }
+}
+
+/// `blood-rn extract` runs this to learn the operations.
+pub fn main() needs { std.sys.Env, std.sys.Stdio } fails { std.sys.IoError } {
+    let args = std.os.args()
+    if args.len() == 1 && args[0] == "--rn-interface" { std.sys.Stdio.write_out(Hello.rn_interface())? }
+}
 
 test "add sums" { assert add(40, 2) == 42 }
 test "add negative" { assert add(-5, 2) == -3 }
@@ -24,4 +56,15 @@ test "add negative" { assert add(-5, 2) == -3 }
 test "fnv1a known vector" {
     let v: Vec<u8> = [97u8]
     assert fnv1a(v) == 3826002220u32
+}
+
+test "the service through its layer" {
+    provide { Hello.Live } {
+        assert Hello.add(40, 2) == 42
+        assert Hello.is_even(-4) && !Hello.is_even(7)
+        assert Hello.greet("Neo") == "Hello, Neo!"
+        assert Hello.reverse([1u8, 2u8, 3u8]) == [3u8, 2u8, 1u8]
+        assert (Hello.checked_div(7, 2) ?? -1) == 3
+        assert (Hello.checked_div(7, 0) ?? -1) == -1
+    }
 }

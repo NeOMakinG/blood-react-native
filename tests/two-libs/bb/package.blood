@@ -1,0 +1,6 @@
+Package {
+    name: "bb",
+    entry: "bb.main",
+    deps: [Dep { name: "rn", source: .Path { path: "../rn" }, allow_ffi: true }],
+    ffi: Ffi { symbols: ["bb_*"] },
+}

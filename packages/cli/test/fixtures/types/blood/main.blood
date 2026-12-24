@@ -1,0 +1,77 @@
+/// Every type in every position, for native.test.ts.
+namespace blood_types;
+
+@derive(Show)
+pub struct Refused { reason: str }
+
+@derive(Show)
+pub enum Broken { Badly, Slightly }
+
+@derive(rn.Module)
+pub service Types {
+    fn echo_i8(x: i8) -> i8
+    fn try_i8(x: i8, refuse: bool) -> i8 fails { Refused }
+    fn echo_i16(x: i16) -> i16
+    fn try_i16(x: i16, refuse: bool) -> i16 fails { Refused }
+    fn echo_i32(x: i32) -> i32
+    fn try_i32(x: i32, refuse: bool) -> i32 fails { Refused }
+    fn echo_u8(x: u8) -> u8
+    fn try_u8(x: u8, refuse: bool) -> u8 fails { Refused }
+    fn echo_u16(x: u16) -> u16
+    fn try_u16(x: u16, refuse: bool) -> u16 fails { Refused }
+    fn echo_u32(x: u32) -> u32
+    fn try_u32(x: u32, refuse: bool) -> u32 fails { Refused }
+    fn echo_f32(x: f32) -> f32
+    fn try_f32(x: f32, refuse: bool) -> f32 fails { Refused }
+    fn echo_f64(x: f64) -> f64
+    fn try_f64(x: f64, refuse: bool) -> f64 fails { Refused }
+    fn echo_bool(x: bool) -> bool
+    fn try_bool(x: bool, refuse: bool) -> bool fails { Refused }
+    fn nothing(x: i32)
+    fn try_nothing(kind: u8) fails { Refused, Broken }
+    fn try_str(text: str, refuse: bool) -> str fails { Refused }
+    fn try_bytes(data: [u8], refuse: bool) -> Vec<u8> fails { Refused }
+    fn describe(a: i8, b: str, c: u32, d: [u8], e: bool, f: f64) -> str
+}
+
+pub layer Types.Live: Types {
+    fn echo_i8(x: i8) -> i8 { x }
+    fn try_i8(x: i8, refuse: bool) -> i8 fails { Refused } { if refuse { fail Refused { reason: "i8" } }; x }
+    fn echo_i16(x: i16) -> i16 { x }
+    fn try_i16(x: i16, refuse: bool) -> i16 fails { Refused } { if refuse { fail Refused { reason: "i16" } }; x }
+    fn echo_i32(x: i32) -> i32 { x }
+    fn try_i32(x: i32, refuse: bool) -> i32 fails { Refused } { if refuse { fail Refused { reason: "i32" } }; x }
+    fn echo_u8(x: u8) -> u8 { x }
+    fn try_u8(x: u8, refuse: bool) -> u8 fails { Refused } { if refuse { fail Refused { reason: "u8" } }; x }
+    fn echo_u16(x: u16) -> u16 { x }
+    fn try_u16(x: u16, refuse: bool) -> u16 fails { Refused } { if refuse { fail Refused { reason: "u16" } }; x }
+    fn echo_u32(x: u32) -> u32 { x }
+    fn try_u32(x: u32, refuse: bool) -> u32 fails { Refused } { if refuse { fail Refused { reason: "u32" } }; x }
+    fn echo_f32(x: f32) -> f32 { x }
+    fn try_f32(x: f32, refuse: bool) -> f32 fails { Refused } { if refuse { fail Refused { reason: "f32" } }; x }
+    fn echo_f64(x: f64) -> f64 { x }
+    fn try_f64(x: f64, refuse: bool) -> f64 fails { Refused } { if refuse { fail Refused { reason: "f64" } }; x }
+    fn echo_bool(x: bool) -> bool { x }
+    fn try_bool(x: bool, refuse: bool) -> bool fails { Refused } { if refuse { fail Refused { reason: "bool" } }; x }
+    fn nothing(x: i32) { let _ = x + 1 }
+    fn try_nothing(kind: u8) fails { Refused, Broken } {
+        if kind == 1 { fail Refused { reason: "é: \u{1FA78}" } }
+        if kind == 2 { fail Broken.Slightly }
+    }
+    fn try_str(text: str, refuse: bool) -> str fails { Refused } {
+        if refuse { fail Refused { reason: text.clone() } }
+        text.clone()
+    }
+    fn try_bytes(data: [u8], refuse: bool) -> Vec<u8> fails { Refused } {
+        if refuse { fail Refused { reason: "bytes" } }
+        let out: Vec<u8> = []
+        for i in 0..data.len() { out.push(data[i]) }
+        out
+    }
+    fn describe(a: i8, b: str, c: u32, d: [u8], e: bool, f: f64) -> str { "$a $b $c ${d.len()} $e $f" }
+}
+
+pub fn main() needs { std.sys.Env, std.sys.Stdio } fails { std.sys.IoError } {
+    let args = std.os.args()
+    if args.len() == 1 && args[0] == "--rn-interface" { std.sys.Stdio.write_out(Types.rn_interface())? }
+}

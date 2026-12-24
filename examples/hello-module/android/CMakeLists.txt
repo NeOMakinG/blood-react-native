@@ -9,6 +9,7 @@ set (CMAKE_CXX_STANDARD 20)
 add_library(${PACKAGE_NAME} SHARED
         src/main/cpp/cpp-adapter.cpp
         ../cpp/HybridHello.cpp
+        ../cpp/HybridBench.cpp
 )
 
 # Prebuilt Blood library. Blood only targets arm64 on Android (docs/known-issues.md),

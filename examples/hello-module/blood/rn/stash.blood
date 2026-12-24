@@ -1,0 +1,84 @@
+/// Call runtime under the generated `@export` wrappers: results larger than the caller's buffer
+/// and failure messages, kept until the host asks for them.
+///
+/// Threading: one slot per OS thread. A buffered call clears its thread's slot, then may fill it;
+/// the host reads it on that same thread before its next buffered call there. Other threads
+/// neither see nor disturb it. The slot is freed when the thread exits.
+namespace rn
+
+/// Returned instead of a size: the call failed, or a read found nothing stored.
+pub const rn.FAILED: u64 = 0xFFFF_FFFF_FFFF_FFFFu64
+
+pub service rn.Stash {
+    /// Drops what the previous call on this thread left behind.
+    fn reset()
+    /// `false` when out of memory: then nothing is stored.
+    fn put_result(bytes: [u8]) -> bool
+    fn put_error(text: str) -> bool
+    /// Size of the stored result, or `rn.FAILED` when there is none. Copies and drops it when it
+    /// fits `out`; otherwise writes nothing and keeps it.
+    fn read_result(mut out: [u8]) -> u64
+    /// Same for the message, but it stays readable until the next `reset`. `rn.FAILED` also after
+    /// a failure whose message could not be stored: the host then says "unknown Blood error".
+    fn read_error(mut out: [u8]) -> u64
+}
+
+priv extern service StashC {
+    fn reset() = "blood_rn_stash_reset";
+    fn put_result(bytes: [u8]) -> u32 = "blood_rn_stash_put_result";
+    fn put_error(text: [u8]) -> u32 = "blood_rn_stash_put_error";
+    fn read_result(mut out: [u8]) -> u64 = "blood_rn_stash_read_result";
+    fn read_error(mut out: [u8]) -> u64 = "blood_rn_stash_read_error";
+}
+
+pub layer rn.Stash.PerThread: rn.Stash needs { StashC } {
+    fn reset() { StashC.reset() }
+    fn put_result(bytes: [u8]) -> bool { StashC.put_result(bytes) != 0 }
+    fn put_error(text: str) -> bool { StashC.put_error(text) != 0 }
+    fn read_result(mut out: [u8]) -> u64 { StashC.read_result(mut out) }
+    fn read_error(mut out: [u8]) -> u64 { StashC.read_error(mut out) }
+}
+
+/// What a buffered wrapper provides next to the service's own layer.
+pub bundle rn.Runtime = { rn.Stash.PerThread, StashC }
+
+// ── Called by derived `rn_<op>` functions ───────────────────────────────────────────────────
+
+/// Hands `bytes` to the host: into `out` when they fit, else into the stash.
+pub fn rn.give(bytes: [u8], mut out: [u8]) -> u64 needs { rn.Stash } {
+    let size = bytes.len()
+    if size <= out.len() {
+        let _ = std.slice.copy_from(mut out, bytes)
+        return size
+    }
+    if rn.Stash.put_result(bytes) { size } else { rn.give_error("OutOfMemory", "result of $size bytes") }
+}
+
+/// A scalar result of a function that can fail: its little-endian bytes.
+pub fn rn.give_scalar<T: rn.Scalar>(value: T, mut out: [u8]) -> u64 needs { rn.Stash } {
+    let bits = rn.Scalar.bits(value)
+    let bytes: [u8; 8] = [0u8; 8]
+    for i: u64 in 0..8 { bytes[i] = (bits >> (i * 8)).to_u8() }
+    rn.give(bytes[0..rn.Scalar.size(value)], mut out)
+}
+
+/// Stores `"<error type>: <its Show text>"` and answers `rn.FAILED`, also when storing fails.
+pub fn rn.give_error(name: str, text: str) -> u64 needs { rn.Stash } {
+    let _ = rn.Stash.put_error("$name: $text")
+    rn.FAILED
+}
+
+/// Scalars that cross as raw bytes. `bits` holds the value in its low `size` bytes.
+pub trait rn.Scalar {
+    fn bits(x: Self) -> u64
+    fn size(x: Self) -> u64
+}
+impl rn.Scalar for i8 { fn bits(x: Self) -> u64 { x.to_u64() } fn size(_x: Self) -> u64 { 1 } }
+impl rn.Scalar for i16 { fn bits(x: Self) -> u64 { x.to_u64() } fn size(_x: Self) -> u64 { 2 } }
+impl rn.Scalar for i32 { fn bits(x: Self) -> u64 { x.to_u64() } fn size(_x: Self) -> u64 { 4 } }
+impl rn.Scalar for u8 { fn bits(x: Self) -> u64 { x.to_u64() } fn size(_x: Self) -> u64 { 1 } }
+impl rn.Scalar for u16 { fn bits(x: Self) -> u64 { x.to_u64() } fn size(_x: Self) -> u64 { 2 } }
+impl rn.Scalar for u32 { fn bits(x: Self) -> u64 { x.to_u64() } fn size(_x: Self) -> u64 { 4 } }
+impl rn.Scalar for f32 { fn bits(x: Self) -> u64 { std.f32.to_bits(x).to_u64() } fn size(_x: Self) -> u64 { 4 } }
+impl rn.Scalar for f64 { fn bits(x: Self) -> u64 { std.f64.to_bits(x) } fn size(_x: Self) -> u64 { 8 } }
+impl rn.Scalar for bool { fn bits(x: Self) -> u64 { if x { 1 } else { 0 } } fn size(_x: Self) -> u64 { 1 } }

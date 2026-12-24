@@ -1,0 +1,57 @@
+namespace rn.stash_tests
+
+fn raw<T: rn.Scalar>(value: T) -> Vec<u8> needs { rn.Stash } {
+    let buf: [u8; 8] = [0u8; 8]
+    let n = rn.give_scalar(value, mut buf[0..8])
+    [b for b in buf[0..n]]
+}
+
+test "scalars are little-endian, at their own width" {
+    provide { rn.Runtime } {
+        assert raw(-2i8) == [254u8]
+        assert raw(-2i16) == [254u8, 255u8]
+        assert raw(-2i32) == [254u8, 255u8, 255u8, 255u8]
+        assert raw(200u8) == [200u8]
+        assert raw(0x1234u16) == [0x34u8, 0x12u8]
+        assert raw(0xFFFF_FFFEu32) == [254u8, 255u8, 255u8, 255u8]
+        assert raw(1.0f32) == [0u8, 0u8, 0x80u8, 0x3Fu8]
+        assert raw(-1.0f64) == [0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0xF0u8, 0xBFu8]
+        assert raw(true) == [1u8]
+        assert raw(false) == [0u8]
+    }
+}
+
+test "a scalar larger than out goes through the stash" {
+    provide { rn.Runtime } {
+        let buf: [u8; 4] = [0u8; 4]
+        rn.Stash.reset()
+        assert rn.give_scalar(7i32, mut buf[0..0]) == 4
+        assert rn.Stash.read_result(mut buf[0..4]) == 4
+        assert buf[0] == 7
+    }
+}
+
+test "reset drops the result and the message" {
+    provide { rn.Runtime } {
+        let buf: [u8; 32] = [0u8; 32]
+        assert rn.Stash.put_result([1u8, 2u8])
+        assert rn.give_error("E", "why") == rn.FAILED
+        assert rn.Stash.read_error(mut buf[0..0]) == 6
+        assert rn.Stash.read_error(mut buf[0..32]) == 6
+        assert rn.Stash.read_error(mut buf[0..32]) == 6
+        assert std.text.from_utf8_lossy(buf[0..6]) == "E: why"
+        rn.Stash.reset()
+        assert rn.Stash.read_result(mut buf[0..32]) == rn.FAILED
+        assert rn.Stash.read_error(mut buf[0..32]) == rn.FAILED
+    }
+}
+
+test "an empty result is stored, not missing" {
+    provide { rn.Runtime } {
+        let buf: [u8; 1] = [0u8; 1]
+        rn.Stash.reset()
+        assert rn.Stash.put_result([])
+        assert rn.Stash.read_result(mut buf[0..1]) == 0
+        assert rn.Stash.read_result(mut buf[0..1]) == rn.FAILED
+    }
+}

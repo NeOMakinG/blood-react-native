@@ -11,29 +11,147 @@ env:
   BLOOD_VERSION: 0.0.22
 
 jobs:
-  blood-and-specs:
+  blood-rn-package:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Blood
+        run: &install-blood |
+          curl -fsSLO https://github.com/anomalyco/blood/raw/v${BLOOD_VERSION}/tools/install/install.sh
+          sh install.sh --version "$BLOOD_VERSION"
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+      - name: blood test
+        run: cd blood/rn && blood test
+      - name: failing allocators
+        run: blood/rn/ctest/run.sh
+      - name: two Blood libraries in one program
+        run: tests/two-libs/run.sh
+
+  cli:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       - name: Install Blood
+        run: *install-blood
+      - name: Install nitrogen and the headers of Nitro and JSI
+        run: cd examples/hello-module && npm ci
+      - name: build and test (also compiles and runs the generated glue)
         run: |
-          curl -fsSLO https://github.com/anomalyco/blood/raw/v${BLOOD_VERSION}/tools/install/install.sh
-          sh install.sh --version "$BLOOD_VERSION"
-          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
-      - name: blood test (hello module)
+          cd packages/cli
+          npm ci
+          npm test
+
+  hello-module:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Install Blood
+        run: *install-blood
+      - name: blood test
         run: cd examples/hello-module/blood && blood test
-      - name: C++ glue tests against the real Blood library
-        run: sudo apt-get install -y g++ >/dev/null && examples/hello-module/tests/run.sh
-      - name: blood build (host cdylib + header drift check)
+      - name: generated files are up to date
         run: |
-          cd examples/hello-module/blood
-          blood build . --emit cdylib --emit-header /tmp/bhello.h -o /tmp/libbhello.so
-          diff /tmp/bhello.h ../cpp/bhello.h
+          (cd packages/cli && npm ci && npm run build)
+          cd examples/hello-module
+          node ../../packages/cli/dist/cli.js extract
+          node ../../packages/cli/dist/cli.js generate --check
+          git diff --exit-code -- interface.json
+      - name: C ABI tests
+        run: examples/hello-module/blood/ctest/run.sh
+      - name: the C header is up to date
+        run: |
+          examples/hello-module/build-blood.sh host
+          git diff --exit-code -- examples/hello-module/cpp/bhello.h
       - name: nitrogen specs are up to date and typecheck
         run: |
           cd examples/hello-module
           npm ci
           npm run specs
+          git status --porcelain -- nitrogen
           test -z "$(git status --porcelain -- nitrogen)"
+      - name: C++ glue tests
+        run: examples/hello-module/tests/run.sh
+      - name: the app typechecks
+        run: |
+          cd examples/app
+          npm ci
+          npx tsc --noEmit
+
+  android-app:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - name: Install Blood
+        run: |
+          curl -fsSLO https://github.com/anomalyco/blood/raw/v${BLOOD_VERSION}/tools/install/install.sh
+          sh install.sh --version "$BLOOD_VERSION"
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+      - name: Build the Blood library for android-arm64
+        run: |
+          clang --version | head -1
+          export ANDROID_NDK_HOME="${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}"
+          echo "NDK: $ANDROID_NDK_HOME"
+          examples/hello-module/build-blood.sh android
+      - name: Prebuild and assemble the release APK (arm64 only)
+        run: |
+          cd examples/app
+          npm ci
+          npx expo prebuild --platform android --no-install
+          cd android
+          ./gradlew --no-daemon :app:assembleRelease
+      - name: APK contains the Blood library
+        run: |
+          apk=examples/app/android/app/build/outputs/apk/release/app-release.apk
+          unzip -l "$apk" | grep -q "lib/arm64-v8a/libbhello.so"
+          unzip -l "$apk" | grep -q "lib/arm64-v8a/libBloodHello.so"
+
+  ios-app:
+    runs-on: macos-15
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Select the newest Xcode 26.x
+        # Expo SDK 57 compiles ExpoModulesJSI from source and needs the Swift of Xcode 26.x (validated with 26.3)
+        run: |
+          x=$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)
+          echo "Using $x"
+          sudo xcode-select -s "$x"
+          xcodebuild -version
+      - name: Install Blood
+        run: |
+          curl -fsSLO https://github.com/anomalyco/blood/raw/v${BLOOD_VERSION}/tools/install/install.sh
+          sh install.sh --version "$BLOOD_VERSION"
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+      - name: Blood tests and C++ glue tests on macOS
+        run: |
+          (cd examples/hello-module/blood && blood test)
+          examples/hello-module/tests/run.sh
+      - name: Build the Blood xcframework (ios-arm64 and ios-sim-arm64)
+        run: examples/hello-module/build-blood.sh ios
+      - name: Prebuild, pod install, build for the iOS Simulator
+        run: |
+          cd examples/app
+          npm ci
+          npx expo prebuild --platform ios --no-install
+          cd ios
+          pod install
+          xcodebuild -workspace BloodRNExample.xcworkspace -scheme BloodRNExample -configuration Release \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath ../build ARCHS=arm64 build > ../xcodebuild.log 2>&1 || { tail -60 ../xcodebuild.log; exit 1; }
+          test -d ../build/Build/Products/Release-iphonesimulator/BloodRNExample.app
+          test -f ../build/Build/Products/Release-iphonesimulator/BloodRNExample.app/main.jsbundle
+          test -s ../build/Build/Products/Release-iphonesimulator/BloodRNExample.app/BloodRNExample

@@ -1,0 +1,96 @@
+{
+  "version": 1,
+  "module": "Hello",
+  "service": "Hello",
+  "functions": [
+    {
+      "name": "add",
+      "params": [
+        {
+          "name": "a",
+          "type": "i32"
+        },
+        {
+          "name": "b",
+          "type": "i32"
+        }
+      ],
+      "returns": "i32",
+      "fails": [],
+      "async": false
+    },
+    {
+      "name": "noop",
+      "params": [],
+      "returns": "i32",
+      "fails": [],
+      "async": false
+    },
+    {
+      "name": "fnv1a",
+      "params": [
+        {
+          "name": "data",
+          "type": "bytes"
+        }
+      ],
+      "returns": "u32",
+      "fails": [],
+      "async": false
+    },
+    {
+      "name": "is_even",
+      "params": [
+        {
+          "name": "n",
+          "type": "i32"
+        }
+      ],
+      "returns": "bool",
+      "fails": [],
+      "async": false
+    },
+    {
+      "name": "greet",
+      "params": [
+        {
+          "name": "name",
+          "type": "str"
+        }
+      ],
+      "returns": "str",
+      "fails": [],
+      "async": false
+    },
+    {
+      "name": "reverse",
+      "params": [
+        {
+          "name": "data",
+          "type": "bytes"
+        }
+      ],
+      "returns": "bytes",
+      "fails": [],
+      "async": false
+    },
+    {
+      "name": "checked_div",
+      "params": [
+        {
+          "name": "a",
+          "type": "i32"
+        },
+        {
+          "name": "b",
+          "type": "i32"
+        }
+      ],
+      "returns": "i32",
+      "fails": [
+        "DivByZero"
+      ],
+      "async": false
+    }
+  ]
+}

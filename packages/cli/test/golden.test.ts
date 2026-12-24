@@ -1,0 +1,94 @@
+import assert from 'node:assert/strict'
+import { cpSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { test } from 'node:test'
+import { pathToFileURL } from 'node:url'
+import { parseConfig } from '../src/config.ts'
+import { generate } from '../src/generate.ts'
+import { parseInterface } from '../src/interface.ts'
+import { fn, GOLDEN, HELLO_MODULE, helloConfig, helloInterface, tempDir } from './helpers.ts'
+
+const files = (config: unknown, iface: unknown): Map<string, string> =>
+  new Map(generate(parseConfig(config), parseInterface(iface)).map((f) => [f.path, f.content]))
+
+// Update with: node dist/cli.js generate --config test/fixtures/blood-rn.json --out test/golden
+for (const [path, content] of files(helloConfig(), helloInterface())) {
+  test(`golden: ${path}`, () => {
+    assert.equal(content, readFileSync(join(GOLDEN, path), 'utf8'))
+  })
+}
+
+test('the hello module has the current output', () => {
+  const json = (file: string): unknown => JSON.parse(readFileSync(join(HELLO_MODULE, file), 'utf8'))
+  for (const [path, content] of files(json('blood-rn.json'), json('interface.json'))) {
+    assert.equal(readFileSync(join(HELLO_MODULE, path), 'utf8'), content, `${path}: run blood-rn generate there`)
+  }
+})
+
+test('functions that return nothing, custom paths and dotted namespaces', () => {
+  const config = helloConfig({
+    cxxNamespace: 'acme.hello',
+    outputs: { spec: 'src/Hello.nitro.ts', index: 'src/index.ts' },
+  })
+  const params = [{ name: 'user_id', type: 'u32' }]
+  const out = files(config, helloInterface([fn('log', { params }), fn('save', { params, fails: ['A', 'B'] })]))
+  const exports = out.get('blood/exports.blood') ?? ''
+  assert.ok(exports.includes('pub fn log(user_id: u32) { provide { blood_hello.Hello.Live } {'))
+  assert.ok(exports.includes('pub fn save(user_id: u32, mut rn_out: [u8]) -> u64 {'))
+  assert.ok(out.get('src/Hello.nitro.ts')?.includes('  log(userId: number): void\n'))
+  const index = out.get('src/index.ts') ?? ''
+  assert.ok(index.includes("from './Hello.nitro'"))
+  assert.ok(index.includes('  /** Throws BloodError: A, B. */\n  save(userId: number): void {\n    try {\n      $native.save(userId)\n'))
+  assert.deepEqual(JSON.parse(out.get('nitro.json') ?? '').cxxNamespace, ['acme', 'hello'])
+  const glue = out.get('cpp/HybridHello.cpp') ?? ''
+  assert.ok(glue.includes('namespace margelo::nitro::acme::hello {'))
+  assert.ok(!glue.includes('ArrayBuffer'))
+})
+
+test('the generated index.ts turns glue messages into typed errors', async (t) => {
+  const dir = tempDir(t)
+  cpSync(join(GOLDEN, 'src'), join(dir, 'src'), { recursive: true })
+  writeFileSync(join(dir, 'package.json'), '{ "type": "module" }')
+  // Stands in for Nitro: `add` answers, everything else throws what the test put in `message`.
+  const nitro = join(dir, 'node_modules/react-native-nitro-modules')
+  mkdirSync(nitro, { recursive: true })
+  writeFileSync(join(nitro, 'package.json'), '{ "type": "module", "main": "index.js" }')
+  writeFileSync(
+    join(nitro, 'index.js'),
+    `export const state = { message: '' }
+const fail = () => { throw new Error(state.message) }
+export const NitroModules = {
+  createHybridObject: (name) => ({ name, add: (a, b) => a + b, checkedDiv: fail }),
+}
+`,
+  )
+  const { state } = await import(pathToFileURL(join(nitro, 'index.js')).href)
+  const { hello, BloodError, BloodTrap } = await import(pathToFileURL(join(dir, 'src/index.ts')).href)
+  const thrown = (message: string): Error & { type?: string; code?: number } => {
+    state.message = message
+    try {
+      hello.checkedDiv(1, 0)
+    } catch (e) {
+      return e as Error
+    }
+    throw new assert.AssertionError({ message: 'checkedDiv did not throw' })
+  }
+
+  assert.equal(hello.add(40, 2), 42)
+
+  for (const nitroPrefix of ['', 'Hello.checkedDiv(...): ']) {
+    const error = thrown(`${nitroPrefix}[blood:DivByZero] cannot divide\nby [zero]`)
+    assert.ok(error instanceof BloodError && error instanceof Error)
+    assert.equal(error.type, 'DivByZero')
+    assert.equal(error.message, 'cannot divide\nby [zero]')
+
+    const trap = thrown(`${nitroPrefix}[blood-trap:3] integer overflow`)
+    assert.ok(trap instanceof BloodTrap)
+    assert.equal(trap.code, 3)
+    assert.equal(trap.message, 'integer overflow')
+  }
+
+  const other = thrown('Hello.checkedDiv(...): a: expected a 32-bit integer, not [blood:X] y')
+  assert.equal(other.constructor, Error)
+  assert.equal(other.message, state.message)
+})

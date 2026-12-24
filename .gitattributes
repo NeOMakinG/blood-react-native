@@ -1,0 +1,2 @@
+# Written by nitrogen, which leaves trailing whitespace.
+examples/hello-module/nitrogen/generated/** -whitespace

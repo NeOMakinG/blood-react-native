@@ -1,0 +1,9 @@
+{
+  "moduleName": "Hello",
+  "bloodDir": "blood",
+  "service": "blood_hello.Hello",
+  "layer": "blood_hello.Hello.Live",
+  "prefix": "bhello",
+  "androidNamespace": "bloodhello",
+  "iosModuleName": "BloodHello"
+}

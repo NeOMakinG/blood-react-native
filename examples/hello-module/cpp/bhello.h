@@ -11,8 +11,8 @@
      pairwise overlap when at least one passed argument is writable, while callers
      must uphold call-wide immutability and exclusivity against ambient globals,
      `extern` callbacks, and other threads. */
-#ifndef BHELLO_H
-#define BHELLO_H
+#ifndef BHELLO_RT_BHELLO_H
+#define BHELLO_RT_BHELLO_H
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -23,20 +23,26 @@ extern "C" {
 #endif
 
 extern int32_t bhello_add(int32_t a, int32_t b);
+extern uint64_t bhello_checked_div(int32_t a, int32_t b, uint8_t *rn_out_ptr, size_t rn_out_len);
 extern uint32_t bhello_fnv1a(const uint8_t *data_ptr, size_t data_len);
+extern uint64_t bhello_greet(const uint8_t *name_ptr, size_t name_len, uint8_t *rn_out_ptr, size_t rn_out_len);
+extern bool bhello_is_even(int32_t n);
 extern int32_t bhello_noop(void);
+extern uint64_t bhello_reverse(const uint8_t *data_ptr, size_t data_len, uint8_t *rn_out_ptr, size_t rn_out_len);
+extern uint64_t bhello_rn_error(uint8_t *rn_out_ptr, size_t rn_out_len);
+extern uint64_t bhello_rn_read(uint8_t *rn_out_ptr, size_t rn_out_len);
 
 /* Embedding runtime: a foreign thread registers its exit hook (its arena is adopted
    by its first allocation), and every refused call leaves a zero sentinel plus this
    thread's trap record. */
-extern int32_t blood_thread_enter(void);
-extern void blood_thread_leave(void);
-extern int32_t blood_last_trap_code(void);
-extern const char *blood_last_trap_msg(void);
-extern int32_t blood_cdylib_last_trap(void);
+extern int32_t bhello_rt_thread_enter(void);
+extern void bhello_rt_thread_leave(void);
+extern int32_t bhello_rt_last_trap_code(void);
+extern const char *bhello_rt_last_trap_msg(void);
+extern int32_t bhello_rt_cdylib_last_trap(void);
 
 #ifdef __cplusplus
 }
 #endif
 
-#endif /* BHELLO_H */
+#endif /* BHELLO_RT_BHELLO_H */

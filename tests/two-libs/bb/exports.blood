@@ -1,0 +1,13 @@
+namespace bb.exports
+
+@export("bb_double")
+pub fn double(n: i32) -> i32 { provide { bb.Counter.Live } { bb.Counter.rn_double(n) } }
+
+@export("bb_stars")
+pub fn stars(n: i32, mut rn_out: [u8]) -> u64 { provide { bb.Counter.Live, rn.Runtime } { bb.Counter.rn_stars(n, mut rn_out) } }
+
+@export("bb_rn_read")
+pub fn rn_read(mut rn_out: [u8]) -> u64 { provide { rn.Runtime } { rn.Stash.read_result(mut rn_out) } }
+
+@export("bb_rn_error")
+pub fn rn_error(mut rn_out: [u8]) -> u64 { provide { rn.Runtime } { rn.Stash.read_error(mut rn_out) } }

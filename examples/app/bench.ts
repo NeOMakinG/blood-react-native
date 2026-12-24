@@ -1,5 +1,6 @@
 import { Platform } from 'react-native'
 import { hello } from 'blood-hello'
+import { bench } from 'blood-hello/src/bench'
 
 const RUNS = 9
 
@@ -27,19 +28,20 @@ function fnv1aJs(b: Uint8Array) {
   return h >>> 0
 }
 
+// `hello` is the generated wrapper, so the Blood numbers include its try/catch; `bench` is the bare Nitro object.
 export function runBench(): string[] {
   const out: string[] = [`${Platform.OS} dev=${__DEV__} median of ${RUNS} runs [min..max]`]
   const jsNoop = () => 0
   out.push(measure('noop JS', 200000, () => jsNoop(), 'ns'))
-  out.push(measure('noop Nitro C++', 200000, () => hello.noopCpp(), 'ns'))
+  out.push(measure('noop Nitro C++', 200000, () => bench.noopCpp(), 'ns'))
   out.push(measure('noop Blood', 200000, () => hello.noop(), 'ns'))
   const buf = new ArrayBuffer(1 << 20)
   const view = new Uint8Array(buf)
   for (let i = 0; i < view.length; i++) view[i] = (i * 31) & 255
   const expect = fnv1aJs(view)
-  if (hello.fnv1a(buf) !== expect || hello.fnv1aCpp(buf) !== expect) throw new Error('hash mismatch')
+  if (hello.fnv1a(buf) !== expect || bench.fnv1aCpp(buf) !== expect) throw new Error('hash mismatch')
   out.push(measure('fnv1a 1MB JS', 5, () => fnv1aJs(view), 'ms'))
-  out.push(measure('fnv1a 1MB Nitro C++', 50, () => hello.fnv1aCpp(buf), 'ms'))
+  out.push(measure('fnv1a 1MB Nitro C++', 50, () => bench.fnv1aCpp(buf), 'ms'))
   out.push(measure('fnv1a 1MB Blood', 50, () => hello.fnv1a(buf), 'ms'))
   const res = out.join('\n')
   console.log('BENCH_RESULT\n' + res)

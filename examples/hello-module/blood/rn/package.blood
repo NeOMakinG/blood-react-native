@@ -1,0 +1,13 @@
+/// `rn`: Blood side of the React Native bridge (`@derive(rn.Module)` and its call runtime).
+Package {
+    name: "rn"
+    version: "0.1.0"
+    caps: []
+    ffi: Ffi {
+        symbols: ["blood_rn_stash_*"]
+        common: Link {
+            c_sources: ["rn_stash.c"]
+            c_flags: ["-std=c11", "-Wall", "-Wextra"]
+        }
+    }
+}

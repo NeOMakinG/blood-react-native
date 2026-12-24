@@ -1,0 +1,21 @@
+/// First of two unrelated modules linked into one program (see ../run.sh).
+namespace aa
+
+@derive(Show)
+pub struct Empty {}
+
+@derive(rn.Module)
+pub service Greeter {
+    fn add(a: i32, b: i32) -> i32
+    fn greet(name: str) -> str fails { Empty }
+}
+
+pub layer Greeter.Live: Greeter {
+    fn add(a: i32, b: i32) -> i32 { a + b }
+    fn greet(name: str) -> str fails { Empty } {
+        if name.is_empty() { fail Empty {} }
+        "aa greets $name"
+    }
+}
+
+pub fn main() {}

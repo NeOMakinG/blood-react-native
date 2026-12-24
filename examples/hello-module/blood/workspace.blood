@@ -1,0 +1,3 @@
+/// `rn/` is a copy of blood/rn: Blood 0.0.22 takes no path dependency outside the workspace.
+/// ctest/run.sh fails when the copy is out of date.
+Workspace { members: [".", "rn"] }

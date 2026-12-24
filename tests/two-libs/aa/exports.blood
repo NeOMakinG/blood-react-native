@@ -1,0 +1,13 @@
+namespace aa.exports
+
+@export("aa_add")
+pub fn add(a: i32, b: i32) -> i32 { provide { aa.Greeter.Live } { aa.Greeter.rn_add(a, b) } }
+
+@export("aa_greet")
+pub fn greet(name: [u8], mut rn_out: [u8]) -> u64 { provide { aa.Greeter.Live, rn.Runtime } { aa.Greeter.rn_greet(name, mut rn_out) } }
+
+@export("aa_rn_read")
+pub fn rn_read(mut rn_out: [u8]) -> u64 { provide { rn.Runtime } { rn.Stash.read_result(mut rn_out) } }
+
+@export("aa_rn_error")
+pub fn rn_error(mut rn_out: [u8]) -> u64 { provide { rn.Runtime } { rn.Stash.read_error(mut rn_out) } }

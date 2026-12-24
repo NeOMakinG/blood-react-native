@@ -16,6 +16,7 @@
 
 
 #include <NitroModules/ArrayBuffer.hpp>
+#include <string>
 
 namespace margelo::nitro::blood {
 
@@ -51,8 +52,10 @@ namespace margelo::nitro::blood {
       virtual double add(double a, double b) = 0;
       virtual double noop() = 0;
       virtual double fnv1a(const std::shared_ptr<ArrayBuffer>& data) = 0;
-      virtual double noopCpp() = 0;
-      virtual double fnv1aCpp(const std::shared_ptr<ArrayBuffer>& data) = 0;
+      virtual bool isEven(double n) = 0;
+      virtual std::string greet(const std::string& name) = 0;
+      virtual std::shared_ptr<ArrayBuffer> reverse(const std::shared_ptr<ArrayBuffer>& data) = 0;
+      virtual double checkedDiv(double a, double b) = 0;
 
     protected:
       // Hybrid Setup

@@ -1,0 +1,166 @@
+namespace rn.tests
+
+@derive(Show)
+struct DivByZero {}
+@derive(Show)
+struct TooBig { limit: i32, why: str }
+@derive(Show)
+enum Parse { Empty, BadByte { at: u32 }, Pair(i32, i32) }
+
+@derive(rn.Module)
+service Probe {
+    fn add(a: i32, b: i32) -> i32
+    fn noop()
+    fn is_even(n: u32) -> bool
+    fn half(x: f64) -> f64
+    fn greet(name: str) -> str
+    fn reverse(data: [u8]) -> Vec<u8>
+    fn div(a: i32, b: i32) -> i32 fails { DivByZero }
+    fn check(kind: u8) fails { DivByZero }
+    fn pick(kind: u8) -> str fails { Parse, TooBig, DivByZero }
+}
+
+layer Probe.Live: Probe {
+    fn add(a: i32, b: i32) -> i32 { a + b }
+    fn noop() {}
+    fn is_even(n: u32) -> bool { n % 2 == 0 }
+    fn half(x: f64) -> f64 { x / 2.0 }
+    fn greet(name: str) -> str { "hi $name" }
+    fn reverse(data: [u8]) -> Vec<u8> {
+        let out: Vec<u8> = []
+        for i in 0..data.len() { out.push(data[data.len() - 1 - i]) }
+        out
+    }
+    fn div(a: i32, b: i32) -> i32 fails { DivByZero } {
+        if b == 0 { fail DivByZero {} }
+        a / b
+    }
+    fn check(kind: u8) fails { DivByZero } { if kind == 0 { fail DivByZero {} } }
+    fn pick(kind: u8) -> str fails { Parse, TooBig, DivByZero } {
+        if kind == 0 { fail Parse.Empty }
+        if kind == 1 { fail Parse.BadByte { at: 7 } }
+        if kind == 2 { fail Parse.Pair(3, 4) }
+        if kind == 3 { fail TooBig { limit: 9, why: "wide" } }
+        if kind == 4 { fail DivByZero {} }
+        "ok"
+    }
+}
+
+/// Its field is out of reach for derived code, which is fine while it is the only error.
+@derive(Show)
+struct Sealed { priv code: i32 }
+
+@derive(rn.Module)
+service Vault { fn open(code: i32) fails { Sealed } }
+
+layer Vault.Live: Vault {
+    fn open(code: i32) fails { Sealed } { fail Sealed { code } }
+}
+
+/// An `rn.Stash` with no memory left.
+layer Full: rn.Stash {
+    fn reset() {}
+    fn put_result(_bytes: [u8]) -> bool { false }
+    fn put_error(_text: str) -> bool { false }
+    fn read_result(mut _out: [u8]) -> u64 { rn.FAILED }
+    fn read_error(mut _out: [u8]) -> u64 { rn.FAILED }
+}
+
+bundle Env = { Probe.Live, rn.Runtime }
+
+fn error_text() -> str needs { rn.Stash } {
+    let buf: [u8; 128] = [0u8; 128]
+    let n = rn.Stash.read_error(mut buf[0..128])
+    if n == rn.FAILED { return "<none>" }
+    std.text.from_utf8_lossy(buf[0..n])
+}
+
+test "interface JSON follows docs/interface-schema.md" {
+    let json = Probe.rn_interface()
+    assert json.starts_with(r#"{"version":1,"module":"Probe","service":"Probe","functions":[{"name":"add","params":[{"name":"a","type":"i32"},{"name":"b","type":"i32"}],"returns":"i32","fails":[],"async":false},{"name":"noop","params":[],"returns":"void","fails":[],"async":false}"#)
+    assert json.contains(r#"{"name":"reverse","params":[{"name":"data","type":"bytes"}],"returns":"bytes","fails":[],"async":false}"#)
+    assert json.ends_with(r#"{"name":"pick","params":[{"name":"kind","type":"u8"}],"returns":"str","fails":["DivByZero","Parse","TooBig"],"async":false}]}"#)
+}
+
+test "direct helpers keep the scalar signature" {
+    provide { Env } {
+        assert Probe.rn_add(2, 3) == 5
+        Probe.rn_noop()
+        assert Probe.rn_is_even(4)
+        assert Probe.rn_half(3.0) == 1.5
+    }
+}
+
+test "str and bytes land in out when they fit" {
+    provide { Env } {
+        let buf: [u8; 8] = [0u8; 8]
+        assert Probe.rn_greet("bob", mut buf[0..8]) == 6
+        assert std.text.from_utf8_lossy(buf[0..6]) == "hi bob"
+        assert Probe.rn_reverse([1u8, 2u8, 3u8], mut buf[0..8]) == 3
+        assert buf[0] == 3 && buf[2] == 1
+        assert Probe.rn_reverse([], mut buf[0..8]) == 0
+    }
+}
+
+test "a result larger than out is stashed once" {
+    provide { Env } {
+        let small: [u8; 2] = [0u8; 2]
+        let big: [u8; 16] = [0u8; 16]
+        assert Probe.rn_greet("bob", mut small[0..2]) == 6
+        assert small[0] == 0
+        assert rn.Stash.read_result(mut small[0..2]) == 6
+        assert rn.Stash.read_result(mut big[0..16]) == 6
+        assert std.text.from_utf8_lossy(big[0..6]) == "hi bob"
+        assert rn.Stash.read_result(mut big[0..16]) == rn.FAILED
+    }
+}
+
+test "a fallible scalar writes little-endian bytes" {
+    provide { Env } {
+        let buf: [u8; 4] = [9u8; 4]
+        assert Probe.rn_div(-6, 3, mut buf[0..4]) == 4
+        assert buf[0] == 254 && buf[1] == 255 && buf[2] == 255 && buf[3] == 255
+        assert Probe.rn_check(1, mut buf[0..0]) == 0
+    }
+}
+
+test "every error type and variant reaches the message" {
+    provide { Env } {
+        let buf: [u8; 8] = [0u8; 8]
+        let expected = [
+            "Parse: Parse.Empty", "Parse: Parse.BadByte { at: 7 }", "Parse: Parse.Pair { 0: 3, 1: 4 }",
+            "TooBig: TooBig { limit: 9, why: wide }", "DivByZero: DivByZero {}",
+        ]
+        for i in 0..expected.len() {
+            assert Probe.rn_pick(i.to_u8(), mut buf[0..8]) == rn.FAILED
+            std.test.assert_eq_str("message", error_text(), expected[i])
+        }
+        assert Probe.rn_pick(5, mut buf[0..8]) == 2
+        std.test.assert_eq_str("message", error_text(), "<none>")
+    }
+}
+
+test "a single error type may have private fields" {
+    provide { Vault.Live, rn.Runtime } {
+        let buf: [u8; 1] = [0u8; 1]
+        assert Vault.rn_open(5, mut buf[0..0]) == rn.FAILED
+        assert error_text().starts_with("Sealed: ")
+    }
+}
+
+test "a failure whose message cannot be stored is still a failure" {
+    provide { Probe.Live, Full } {
+        let buf: [u8; 4] = [0u8; 4]
+        assert Probe.rn_div(1, 0, mut buf[0..4]) == rn.FAILED
+        assert Probe.rn_greet("too long for out", mut buf[0..4]) == rn.FAILED
+        std.test.assert_eq_str("message", error_text(), "<none>")
+    }
+}
+
+test "invalid UTF-8 in a str parameter is replaced" {
+    provide { Env } {
+        let buf: [u8; 16] = [0u8; 16]
+        let n = Probe.rn_greet([255u8], mut buf[0..16])
+        std.test.assert_eq_str("greeting", std.text.from_utf8_lossy(buf[0..n]), "hi \u{FFFD}")
+    }
+}

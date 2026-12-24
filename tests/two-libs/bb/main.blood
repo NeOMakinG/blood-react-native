@@ -1,0 +1,23 @@
+/// Second of two unrelated modules linked into one program (see ../run.sh).
+namespace bb
+
+@derive(Show)
+pub struct Negative { value: i32 }
+
+@derive(rn.Module)
+pub service Counter {
+    fn double(n: i32) -> i32
+    fn stars(n: i32) -> str fails { Negative }
+}
+
+pub layer Counter.Live: Counter {
+    fn double(n: i32) -> i32 { n * 2 }
+    fn stars(n: i32) -> str fails { Negative } {
+        if n < 0 { fail Negative { value: n } }
+        let out = ""
+        for _ in 0..n { out = "$out*" }
+        out
+    }
+}
+
+pub fn main() {}

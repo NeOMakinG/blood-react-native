@@ -1,0 +1,6 @@
+Package {
+    name: "aa",
+    entry: "aa.main",
+    deps: [Dep { name: "rn", source: .Path { path: "../rn" }, allow_ffi: true }],
+    ffi: Ffi { symbols: ["aa_*"] },
+}

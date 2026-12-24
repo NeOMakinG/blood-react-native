@@ -33,6 +33,7 @@ target_sources(
   # Autolinking Setup
   ../nitrogen/generated/android/BloodHelloOnLoad.cpp
   # Shared Nitrogen C++ sources
+  ../nitrogen/generated/shared/c++/HybridBenchSpec.cpp
   ../nitrogen/generated/shared/c++/HybridHelloSpec.cpp
   # Android-specific Nitrogen C++ sources
   

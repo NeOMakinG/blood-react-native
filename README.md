@@ -2,18 +2,22 @@
 
 Call [Blood](https://github.com/anomalyco/blood) code from React Native as a normal native module.
 
-> **Status (pre-alpha, 2026-12-24).** Works today: one **hand-written** example
-> ([`examples/hello-module`](examples/hello-module)) where Blood functions run on Android and the
-> iOS Simulator through Nitro: numbers, and zero-copy `ArrayBuffer` in; Blood traps become JS errors.
-> **Planned (not built yet):** the generator CLI (strings, structs, enums, lists, Option, errors),
-> async/Promises, callbacks/events, packaging (xcframework/podspec/Gradle) and Expo config plugin,
-> a markdown example app, and web (wasm). See [docs/known-issues.md](docs/known-issues.md).
+> **Status (pre-alpha).** Works today on Android (emulator) and the iOS Simulator:
+> a `blood-rn` **generator** ([packages/cli](packages/cli)) turns a Blood `@derive(rn.Module)` service
+> into a typed Nitro module: numbers, booleans, strings, zero-copy `ArrayBuffer` in and out, typed
+> errors (`BloodError`, `BloodTrap`), tested in [examples/hello-module](examples/hello-module) and the
+> [example app](examples/app) self-test. **Planned (not built yet):** structs, enums, lists, Option,
+> 64-bit ints, async/Promises, callbacks/events, packaging (xcframework/podspec/Gradle generation) and an
+> Expo config plugin, a markdown example app, and web (wasm). Packaging files are still hand-written.
+> See [docs/known-issues.md](docs/known-issues.md).
 
 ```
 TS/JS -> JSI -> C++ glue (Nitro HybridObject) -> C ABI -> Blood (.a on iOS, .so on Android)
 ```
 
-## Early numbers (rough, milestone 1, one workload)
+## Early numbers (rough, hand-written milestone-1 bridge, one workload)
+
+Measured with the hand-written bridge, before the generator.
 
 On this one workload, Blood through this bridge **matched hand-written Nitro C++**, at about 3 ns
 extra per call. Native code is of course far faster than JS on heavy byte work; that is true of any

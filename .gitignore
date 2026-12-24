@@ -1,0 +1,18 @@
+node_modules/
+dist/
+build/
+*.log
+.DS_Store
+# Blood build outputs
+*.so
+*.a
+*.dylib
+*.xcframework/
+.blood/
+# Android / iOS
+.gradle/
+Pods/
+.cxx/
+# local
+.env*
+*.tgz

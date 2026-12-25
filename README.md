@@ -60,7 +60,7 @@ git clone https://github.com/NeOMakinG/blood-react-native && cd blood-react-nati
 (cd packages/cli && npm ci && npm run build && npm link)    # puts `blood-rn` on PATH
 ```
 
-**Your own module**, from nothing to an app. Work in an empty directory; the module and the app are siblings in it:
+**Your own module**, from nothing to an app. Work in a new empty directory outside any clone of this repository; the module and the app are siblings in it:
 
 ```sh
 mkdir work && cd work
@@ -76,7 +76,7 @@ npx expo prebuild --no-clean        # only if the app already has android/ or io
 npx expo run:android --all-arch     # or: npx expo run:ios
 ```
 
-Edit `my-sensor/blood/main.blood`, then build it and install the new copy (until `blood-rn all` succeeds, `blood check` and
+Edit `../my-sensor/blood/main.blood`, then build it and install the new copy (until `blood-rn all` succeeds, `blood check` and
 `blood test` complain about the old generated code, for example "no method `rn_add`": run `blood-rn all` first). `npm install` alone says "up to date" and keeps
 the old one:
 

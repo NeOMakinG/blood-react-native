@@ -12,7 +12,7 @@ This is a pre-release: the project is pre-alpha, and so is Blood itself (0.0.x, 
 Release simulator binary of the example app, import the private symbols `__ulock_wait` and `__ulock_wake` (Blood issue #2856).
 
 It needs Blood 0.0.22, Nitro 0.37.2 and Expo SDK 57 ([docs/pinned-versions.md](docs/pinned-versions.md)). It was tested on an Android
-emulator and the iOS Simulator, and its call times were measured on one real Android phone (one model); no iPhone was tested.
+emulator and the iOS Simulator, and its self-test and call times were run and measured on one real Android phone (one model); no iPhone was tested.
 
 ### Added
 

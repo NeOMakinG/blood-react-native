@@ -8,8 +8,9 @@ blood-rn init my-sensor     # a new module with a sample service; also installs,
 blood-rn all                # after a change, in the directory of the module
 ```
 
-`blood-rn` is not on npm yet. Build it from this repository and link it once:
-`cd packages/cli && npm ci && npm run build && npm link`.
+`blood-rn` is not on npm yet. Install the tarball that is attached to each GitHub release:
+`npm install -g https://github.com/NeOMakinG/blood-react-native/releases/download/v0.1.0/blood-rn-0.1.0.tgz`,
+or build it from a clone of this repository and link it: `cd packages/cli && npm ci && npm run build && npm link`.
 
 ## What `all` does
 

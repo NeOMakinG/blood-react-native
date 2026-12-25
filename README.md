@@ -2,7 +2,7 @@
 
 Call [Blood](https://github.com/anomalyco/blood) code from React Native as a normal native module.
 
-> **Status (pre-alpha).** Works today on the iOS Simulator and an Android emulator: a `blood-rn`
+> **Status (v0.1.0, pre-alpha; Blood itself is pre-alpha too, with no backward compatibility).** Works today on the iOS Simulator and an Android emulator: a `blood-rn`
 > **generator** ([packages/cli](packages/cli)) turns a Blood `@derive(rn.Module)` service into a typed
 > Nitro module with its packaging (Gradle, CMake, podspec, Expo config plugin; [docs/packaging.md](docs/packaging.md)): numbers, 64-bit ints (`bigint`), booleans, strings, structs, enums, lists, `Option`,
 > `ArrayBuffer` in and out, typed errors (`BloodError`, `BloodTrap`). Tested in
@@ -11,11 +11,11 @@ Call [Blood](https://github.com/anomalyco/blood) code from React Native as a nor
 > app, and web (wasm). `blood-rn` is not on npm yet. See [docs/known-issues.md](docs/known-issues.md).
 >
 > **App Store:** Blood's iOS libraries import the private Apple symbols `__ulock_wait` and `__ulock_wake`
-> ([Blood #2856](https://github.com/anomalyco/blood/issues/2856)); the example app's final binary does too (checked with `nm -u`).
+> ([Blood #2856](https://github.com/anomalyco/blood/issues/2856)); the example app's final Release simulator binary does too (checked with `nm -u`).
 > **It is not yet safe to assume that an app built on this passes App Store review.** Nothing has been submitted.
 >
 > **Platforms:** iOS (arm64) and **Android arm64 only** (Blood has no other Android target; x86_64 emulators run it
-> through translation). Everything was tested on the iOS Simulator and an emulator, and the self-test and the call times were also
+> through translation). The example app was tested on the iOS Simulator and an emulator, and its self-test and the call times were also
 > run and measured on **one real Android phone (one model)**: small calls cost about 1.2-1.7x a hand-written C++ call there
 > ([bench/RESULTS.md](bench/RESULTS.md)). **No iPhone was measured**, and nothing was tested on other Android devices.
 
@@ -46,20 +46,28 @@ Needs, on the machine that builds:
 - Android: JDK 17 or newer, the Android SDK with NDK r27 (`ANDROID_HOME` set; `ANDROID_NDK_HOME` if the NDK is not under it). Blood only builds arm64 on Android.
 - iOS (macOS only): Xcode 26 and CocoaPods.
 
-```sh
-git clone https://github.com/NeOMakinG/blood-react-native && cd blood-react-native
+Install the generator from the release tarball (it is not on npm; the checksum is in the
+[release notes](https://github.com/NeOMakinG/blood-react-native/releases/tag/v0.1.0)):
 
-# the generator, once: puts `blood-rn` on PATH
-(cd packages/cli && npm ci && npm run build && npm link)
+```sh
+npm install -g https://github.com/NeOMakinG/blood-react-native/releases/download/v0.1.0/blood-rn-0.1.0.tgz
 ```
 
-**Your own module**, from nothing to an app:
+To work on the generator or run the example app from source instead:
 
 ```sh
-blood-rn init ../my-sensor          # a sample service, and everything around it; builds Android, and iOS on macOS
+git clone https://github.com/NeOMakinG/blood-react-native && cd blood-react-native
+(cd packages/cli && npm ci && npm run build && npm link)    # puts `blood-rn` on PATH
+```
+
+**Your own module**, from nothing to an app. Work in an empty directory; the module and the app are siblings in it:
+
+```sh
+mkdir work && cd work
+blood-rn init my-sensor             # a sample service, and everything around it; builds Android, and iOS on macOS
                                     # (on a Mac without the Android NDK: --platform ios)
-cd ../my-app                        # an Expo SDK 57 app; make one with:
-                                    #   npx create-expo-app@latest ../my-app --template blank-typescript@sdk-57   (before the cd)
+npx create-expo-app@latest my-app --template blank-typescript@sdk-57   # or use your existing Expo SDK 57 app
+cd my-app
 echo "install-links=true" >> .npmrc # npm copies local modules, instead of linking them
 npm install --save-exact react-native-nitro-modules@0.37.2
 npm install --install-links ../my-sensor     # then add "my-sensor" to the plugins of app.json

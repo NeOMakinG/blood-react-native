@@ -8,8 +8,10 @@ library. [examples/hello-module](https://github.com/NeOMakinG/blood-react-native
 [docs/packaging.md](https://github.com/NeOMakinG/blood-react-native/blob/main/docs/packaging.md) explains what each file is for and how an app installs the module.
 
 ```sh
-npm ci && npm run build && npm link     # once, here: blood-rn is not on npm yet
-                                        # on Linux, Blood also needs clang 16 or newer: sudo apt install clang lld
+# install it once (blood-rn is not on npm; the tarball is attached to each GitHub release):
+npm install -g https://github.com/NeOMakinG/blood-react-native/releases/download/v0.1.0/blood-rn-0.1.0.tgz
+# or, from a clone of the repository: cd packages/cli && npm ci && npm run build && npm link
+# on Linux, Blood also needs clang 16 or newer: sudo apt install clang lld
 
 blood-rn init my-sensor     # a new module with a sample service, ready to install
 cd my-sensor

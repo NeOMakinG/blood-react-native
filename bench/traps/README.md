@@ -106,3 +106,8 @@ a new lock: 1001, no trap
 100000 panics with a live 1024 B Vec: +4 KiB
 mutex: bump true, bump that panics false, next bump false
 mutex: the value can still be taken out: a = 2, b = 1
+
+## Rerunning the Rust control
+
+`run.sh` skips the Rust control when there is no `rustc` on `PATH`. Install a toolchain (`curl https://sh.rustup.rs -sSf | sh`, minimal
+profile) or point `RUSTC` at one, to reproduce the Rust numbers quoted above. The same goes for `bench/safety/run.sh`.

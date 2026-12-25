@@ -44,7 +44,7 @@ SDKs, Xcode and Blood were already there. The first Android Gradle build took 3 
 1. Allowed: the generator came from the local tarball, not from the release URL (which answers 404 today).
 2. Android build machine: no `apt install clang lld`, because I could only work in my own directory. I used `BLOOD_CC` with the NDK's
    clang 18, which docs/packaging.md allows for host builds. It worked.
-3. Android build machine: a phone was attached too. An `adb` wrapper only showed `emulator-5584` to Expo.
+3. Android build machine: a phone was attached too. An `adb` wrapper only showed `emulator-<port>` to Expo.
 4. iOS: `npx expo run:ios --device <UDID>`, because another simulator was running.
 5. `init` ran only on the Linux box, with `--platform host`. The module's sources were copied to the other machines, and
    `npm install` and `blood-rn all` ran there. So `init` building Android or iOS itself was not tested.
@@ -147,7 +147,7 @@ A real phone, release builds, `BloodTrap`, the Blood install command, the releas
 - `rc2-*` work directories on the three machines (4.9 GB on the Android machine, 2.0 GB on the Mac), and 631 MB of Xcode DerivedData for `shopapp`
   outside the Mac's work directory, where Xcode puts it.
 - The test app is still installed on the emulator and on my simulator, and Expo's `adb reverse tcp:8081` is still set on the emulator.
-- Stopped: Metro, my Gradle and Kotlin daemons, my simulator. `emulator-5584` still runs.
+- Stopped: Metro, my Gradle and Kotlin daemons, my simulator. `emulator-<port>` still runs.
 
 ## Log
 
@@ -167,7 +167,7 @@ Times are local. "mac" and "android box" are the two build machines.
 - generated src/index.ts does not carry over the /// comments of my operations
 - 05:55:26 added Eq; blood-rn all --platform host OK 4 s; blood test: 2 passed
 - 05:55:55 app: .npmrc, nitro 0.37.2 --save-exact, npm install --install-links ../item-tools, plugins entry, App.tsx with PASS/FAIL checks; tsc clean. 05:55:57 done
-- safety deviation (mine, not README): on the Android box a physical phone is attached; Expo would see it. I use a shadow ANDROID_HOME (symlinks to the real SDK) whose adb wrapper only lists and accepts emulator-5584
+- safety deviation (mine, not README): on the Android box a physical phone is attached; Expo would see it. I use a shadow ANDROID_HOME (symlinks to the real SDK) whose adb wrapper only lists and accepts emulator-<port>
 - 05:56:24 android box: blood-rn all --platform android -> "`clang` was not found on PATH: Blood needs clang 16 or newer to compile. On Debian or Ubuntu: `sudo apt install clang lld`..." exit 1. Clear. I may not apt install on this machine (scope), so trying the documented BLOOD_CC with the NDK's clang 18
 - 05:56:30 npm install in module + BLOOD_CC=<ndk>/bin/clang blood-rn all --platform android: OK 7 s, libbitemtools.so arm64 164 KB. (Guess: README/docs do not say what to do in a fresh checkout of a module: node_modules needed -> npm install first)
 - 05:56:48 android: npm install OK; npx expo run:android --all-arch started in background
@@ -185,7 +185,7 @@ Times are local. "mac" and "android box" are the two build machines.
 - 06:02:06 android edit loop: edit -> blood-rn all 4 s -> npm uninstall + install --install-links 5 s -> expo run:android --all-arch; new result in logcat 06:02:26.9. 21 s total, 16/16 PASS with new expectations
 - 06:02:32 ios edit loop: edit -> blood-rn all --platform ios 8 s -> uninstall/install 8 s -> expo run:ios; done by 06:03:36. 64 s total, 16/16 PASS with new expectations. No pod install needed by hand
 - 06:04:06 probes: fresh checkout without npm install -> "blood-rn: react-native-nitro-modules is not installed in .: run `npm install` there (or yarn, pnpm, bun), then try again" (clear). Uint8Array argument -> TS2345 in tsc. generate --check exit 0. Blood install.sh URL answers 200 (not run). Release tgz URL 404 (expected, not live)
-- 06:04:39 cleanup done: Metro on both machines, my Gradle and Kotlin daemons, my simulator. emulator-5584 still running
+- 06:04:39 cleanup done: Metro on both machines, my Gradle and Kotlin daemons, my simulator. emulator-<port> still running
 
 ## My service (after the edit loop)
 

@@ -70,11 +70,15 @@ npx create-expo-app@latest my-app --template blank-typescript@sdk-57   # or use 
 cd my-app
 echo "install-links=true" >> .npmrc # npm copies local modules, instead of linking them
 npm install --save-exact react-native-nitro-modules@0.37.2
-npm install --install-links ../my-sensor     # then add "my-sensor" to the plugins of app.json
+npm install --install-links ../my-sensor     # then add "plugins": ["my-sensor"] to the "expo" object in app.json
 npx expo prebuild --no-clean        # only if the app already has android/ or ios/: applies the plugin
                                     # (plain `expo prebuild` clears those folders and deletes your own native edits)
 npx expo run:android --all-arch     # or: npx expo run:ios
 ```
+
+If `app.json` sets no application id, Expo picks one. **If more than one Android device is attached, Expo SDK 57 runs `adb reverse` on every authorized one
+of them, whatever device you select** (read from its source, not observed): detach the others, or use an emulator on a machine with no
+other devices, before you run it.
 
 Edit `../my-sensor/blood/main.blood`, then build it and install the new copy (until `blood-rn all` succeeds, `blood check` and
 `blood test` complain about the old generated code, for example "no method `rn_add`": run `blood-rn all` first). `npm install` alone says "up to date" and keeps
@@ -111,6 +115,7 @@ pub service Items {
 **Use it from TypeScript** (names come from your service; this is the shape for the sample):
 
 ```ts
+// for example in App.tsx of the app
 import { mySensor, BloodError, BloodTrap } from 'my-sensor'
 
 try {

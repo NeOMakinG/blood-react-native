@@ -29,7 +29,13 @@ typed `fails { ... }` errors, which become `BloodError` and leak nothing.
 
 ## Try it
 
-Needs Node 22, Blood 0.0.22 (`curl -fsSL https://github.com/anomalyco/blood/raw/v0.0.22/tools/install/install.sh | sh -s -- --version 0.0.22`, then `~/.blood/bin` on `PATH`), and for apps Android NDK r27+ / JDK 17, or Xcode 26 + CocoaPods.
+Needs, on the machine that builds:
+
+- Node **22.13 or newer** (React Native warns with older 22.x).
+- Blood 0.0.22: `curl -fsSL https://github.com/anomalyco/blood/raw/v0.0.22/tools/install/install.sh | sh -s -- --version 0.0.22`, then `~/.blood/bin` on `PATH`.
+  Blood compiles through **Clang 16 or newer** (on Debian/Ubuntu: `apt install clang lld`; Xcode provides it on macOS).
+- Android: JDK 17 or newer, the Android SDK with NDK r27 (`ANDROID_HOME` set; `ANDROID_NDK_HOME` if the NDK is not under it). Blood only builds arm64 on Android.
+- iOS (macOS only): Xcode 26 and CocoaPods.
 
 ```sh
 git clone https://github.com/NeOMakinG/blood-react-native && cd blood-react-native
@@ -43,9 +49,10 @@ git clone https://github.com/NeOMakinG/blood-react-native && cd blood-react-nati
 ```sh
 blood-rn init ../my-sensor          # a sample service, and everything around it; builds Android, and iOS on macOS
                                     # (on a Mac without the Android NDK: --platform ios)
-cd ../my-app                        # an Expo SDK 57 app
+cd ../my-app                        # an Expo SDK 57 app; make one with:
+                                    #   npx create-expo-app@latest ../my-app --template blank-typescript@sdk-57   (before the cd)
 echo "install-links=true" >> .npmrc # npm copies local modules, instead of linking them
-npm install react-native-nitro-modules@0.37.2
+npm install --save-exact react-native-nitro-modules@0.37.2
 npm install --install-links ../my-sensor     # then add "my-sensor" to the plugins of app.json
 npx expo prebuild                   # only if the app already has android/ or ios/: applies the plugin
 npx expo run:android --all-arch     # or: npx expo run:ios
@@ -57,9 +64,29 @@ the old one:
 ```sh
 (cd ../my-sensor && blood-rn all)
 npm uninstall my-sensor && npm install --install-links ../my-sensor
+npx expo run:android --all-arch     # rebuild the app (or: npx expo run:ios)
 ```
 
 `main.blood` and `blood-rn.json` are the only files you write; [docs/packaging.md](docs/packaging.md) explains the others.
+Function names that are keywords in C++ or JavaScript (`double`, `delete`, ...) are refused with a message; rename them in Blood.
+Blood's own help: `blood guide std`.
+
+**Use it from TypeScript** (names come from your service; this is the shape for the sample):
+
+```ts
+import { mySensor, BloodError, BloodTrap } from 'my-sensor'
+
+try {
+  console.log(mySensor.greet('World'))          // 'Hello, World!'  (typed: strings, numbers, ArrayBuffer, structs, lists, bigint)
+  console.log(mySensor.divide(10, 0))           // throws a BloodError of type 'DivByZero'
+} catch (e) {
+  if (e instanceof BloodError) console.log(e.type, e.message)   // BloodError DivByZero: the `fails { DivByZero }` of `divide`
+  else if (e instanceof BloodTrap) console.log('trap', e.code)  // a bug in the Blood code (see "What a Blood trap does")
+  else throw e
+}
+```
+
+A Blood error's fields reach JS only as text in `e.message`.
 
 **The example app**, which shows a self-test of every supported type, the error cases and a trap:
 

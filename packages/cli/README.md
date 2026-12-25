@@ -9,6 +9,7 @@ library. [examples/hello-module](../../examples/hello-module) is its output, and
 
 ```sh
 npm ci && npm run build && npm link     # once, here: blood-rn is not on npm yet
+                                        # on Linux, Blood also needs clang 16 or newer: sudo apt install clang lld
 
 blood-rn init my-sensor     # a new module with a sample service, ready to install
 cd my-sensor
@@ -27,6 +28,9 @@ blood-rn all                # after each change of blood/main.blood
 `--platform` of `init`, `all` and `build` is `android`, `ios` (macOS only), `host` (only shows that the package compiles, and
 updates the header), `none` or `all` (the default: Android, and iOS on macOS; use `init --platform ios` on a Mac without the Android NDK). The NDK, r27 or
 newer, comes from `ANDROID_NDK_HOME`, or else from `ANDROID_HOME`.
+
+`init`, `all`, `extract` and `build --platform host` compile for your computer. On Linux they stop at once if there is no clang 16 or
+newer on `PATH` (as `clang-<version>` or `clang`) and `BLOOD_CC` is not set.
 
 `main` of the Blood package must print `<Service>.rn_interface()` when it gets `--rn-interface`. The JSON is described in
 [docs/interface-schema.md](../../docs/interface-schema.md).
@@ -59,7 +63,7 @@ newer, comes from `ANDROID_NDK_HOME`, or else from `ANDROID_HOME`.
 | `iosModuleName` | pod name, also the name of the Android C++ library |
 | `package` | what `package.json` says: `name` (default `blood-hello` for `BloodHello`), `version` (`0.0.1`), `description`, `license` (`UNLICENSED`), `author`, `homepage`, `private` (`true`: npm refuses to publish it) |
 | `androidMinSdk` | lowest Android API level (default and minimum 28) |
-| `iosDeploymentTarget` | lowest iOS version (default and minimum `"16.4"`) |
+| `iosDeploymentTarget` | lowest iOS version (default and minimum `"17.0"`, for which Blood builds its libraries). The config plugin raises the app to it |
 | `extraHybrids` | C++ files of your own Nitro objects, `Hybrid<Name>.cpp`, which the module also builds and registers. The header and the spec `<Name>.nitro.ts` are next to it |
 | `handWritten` | generated files that you write yourself instead, for example `"package.json"` |
 | `outputs` | `exports` (`<bloodDir>/exports.blood`), `spec` (`src/specs/<moduleName>.nitro.ts`), `index` (`src/index.ts`), `codec` (`src/codec.ts`, only written if the service uses lists, options, structs or enums), `nitroJson` (`nitro.json`), `cppHeader` and `cppSource` (`cpp/Hybrid<moduleName>.hpp`, `.cpp`), `cppBridge` (`cpp/BloodBridge.hpp`) |
@@ -89,17 +93,52 @@ The last four cross as one `ArrayBuffer` per value, in the encoding of Blood's `
 wrapper writes and reads it, so the Nitro spec and the C++ code only see bytes. The interface JSON can
 have version 1 or 2.
 
+## Usage in an app
+
+For [examples/hello-module](../../examples/hello-module):
+
+```ts
+import { hello, BloodError, BloodTrap, type Point } from 'blood-hello'
+
+const a: Point = { x: 0, y: 0, label: 'a' }
+const middle = hello.midpoint(a, { x: 2, y: 4, label: 'b' })
+
+try {
+  hello.checkedDiv(1, 0)
+} catch (e) {
+  if (e instanceof BloodError) console.log(e.type, e.message)        // type is 'DivByZero'
+  else if (e instanceof BloodTrap) console.log(e.code, e.message)    // a bug in the Blood code, like an integer overflow
+  else throw e
+}
+```
+
 ## Errors in JS
 
 A failed Blood function throws `BloodError` (`type` is the name of the Blood error), and a trap
-throws `BloodTrap` (`code`). If the error itself is lost, for example because memory ran out, `type` is
+throws `BloodTrap` (`code`). The fields of an error are only text in `message`: `EmptyText { length: 2 }` has the type
+`EmptyText`, but no property `length`. If the error itself is lost, for example because memory ran out, `type` is
 `Unknown`. Two types do not come from the service: `OutOfMemory`, and `BadArgument` for malformed packed
 bytes, which the wrapper never sends. An argument that does not fit its type throws another `Error`: a
 `TypeError` from the wrapper inside lists, options, structs and enums, an `Error` from C++ or Nitro
 elsewhere.
 
-Names that clash in JS or C++ (`get_1` and `get1`, `delete`), or with the generated code (a struct or
-module named `Error` or `Int64`), are refused by `generate`.
+## Refused names
+
+A name in Blood becomes a name in C++ and in JS, so `generate` refuses some that Blood itself accepts, and says which. Rename them in Blood.
+These are refused:
+
+| Names | For | Examples |
+|---|---|---|
+| keywords of C++ | operations, parameters, structs, enums | `double`, `float`, `int`, `delete`, `new`, `default`, `register`, `union` |
+| keywords of JS and TypeScript | same | `function`, `import`, `null`, `var`, `string`, `number`, `object`, `any` |
+| macros of the C headers | same | `assert`, `errno`, `stdin`, `linux`, `unix` |
+| members of every Nitro object | operations | `name`, `equals`, `dispose`, `to_string` |
+| names of the generated code | structs, enums, the module | `Error`, `BloodError`, `Promise`, `Int64`, `ArrayBuffer` |
+| names that start with `rn_` | operations, parameters | `rn_read` |
+| two that are equal in camelCase | operations; parameters of one operation; fields of one struct | `get_1` and `get1` |
+
+The camelCase form counts, also of the module: `Delete` is refused, because the wrapper would export it as `delete`. Fields of a struct
+may be keywords. The full lists are in [src/names.ts](src/names.ts).
 
 ## Development
 

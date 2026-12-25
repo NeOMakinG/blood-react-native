@@ -5,7 +5,7 @@
 ([docs/packaging.md](../docs/packaging.md)). Only `Bench` in `hello-module/bench`, the C++ baseline of the benchmark, is
 written by hand. `app` is an Expo dev-build app that shows the result.
 
-Prerequisites: Blood 0.0.22 (`blood --version`), Node 22, and per platform:
+Prerequisites: Blood 0.0.22 (`blood --version`; on Linux it needs clang 16+), Node 22.13+, and per platform:
 Android NDK r27+ (in `ANDROID_HOME`, or set `ANDROID_NDK_HOME`) and JDK 17+, or Xcode 26 with CocoaPods.
 
 ```sh

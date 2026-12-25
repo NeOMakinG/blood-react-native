@@ -29,8 +29,11 @@ function project(t: TestContext, changes: Record<string, unknown> = {}): { dir: 
   const parent = tempDir(t)
   const [dir, outside, bin] = [join(parent, 'module'), join(parent, 'outside'), join(parent, 'bin')]
   for (const path of [join(dir, 'blood'), outside, bin]) mkdirSync(path, { recursive: true })
-  writeFileSync(join(bin, 'blood'), BLOOD)
-  chmodSync(join(bin, 'blood'), 0o755)
+  // Blood needs a clang on Linux.
+  for (const [name, content] of [['blood', BLOOD], ['clang-16', '#!/bin/sh\n']] as const) {
+    writeFileSync(join(bin, name), content)
+    chmodSync(join(bin, name), 0o755)
+  }
   const config = JSON.parse(readFileSync(join(FIXTURES, 'blood-rn.json'), 'utf8')) as object
   writeFileSync(join(dir, 'blood-rn.json'), JSON.stringify({ ...config, ...changes }))
   writeFileSync(join(dir, 'interface.json'), INTERFACE)

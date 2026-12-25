@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process'
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join, relative, resolve } from 'node:path'
@@ -5,10 +6,12 @@ import { compareVersions, type Config } from './config.ts'
 import { contained, containedFile } from './files.ts'
 import { builtFiles } from './layout.ts'
 import { UserError } from './problems.ts'
-import { isOnPath, runTool, type Machine } from './tools.ts'
+import { commandsOnPath, isOnPath, runTool, type Machine } from './tools.ts'
 
 export type Target = 'android' | 'ios' | 'host'
 
+/** The first clang that Blood can use. */
+const MIN_CLANG = 16
 /** The first NDK that Blood's Android target supports. */
 const MIN_NDK = 27
 
@@ -28,14 +31,43 @@ export function targets(platform: string, { os }: Machine): Target[] {
   }
 }
 
-export function requireBlood(machine: Machine): void {
+function requireBlood(machine: Machine): void {
   if (!isOnPath('blood', machine)) throw new UserError('`blood` was not found on PATH; install Blood first')
+}
+
+/** Fails unless Blood can compile and run code on this computer, as `extract` and the host build do. */
+export function requireHostBlood(machine: Machine): void {
+  requireBlood(machine)
+  // Xcode has a clang for the Mac. The Android build uses the one of the NDK.
+  if (machine.os !== 'linux' || machine.env['BLOOD_CC']) return
+  const clang = findClang(machine)
+  if (clang !== undefined && !(clang.version < MIN_CLANG)) return
+  const problem = clang === undefined ? '`clang` was not found on PATH' : `\`${clang.command}\` is version ${clang.version}, which is too old`
+  throw new UserError(
+    `${problem}: Blood needs clang ${MIN_CLANG} or newer to compile. On Debian or Ubuntu: \`sudo apt install clang lld\` ` +
+      '(if that version is older, see https://apt.llvm.org), on Fedora: `sudo dnf install clang lld`, on Arch: `sudo pacman -S clang lld`. ' +
+      'To use another clang for host builds, put `clang-<version>` on PATH (BLOOD_CC also works for host builds, but not for Android, where it is ignored)',
+  )
+}
+
+/** The clang that Blood picks: the `clang-<version>` with the highest version, or else `clang`, even if that one is newer. */
+function findClang(machine: Machine): { command: string; version: number } | undefined {
+  const versions = commandsOnPath(machine).flatMap((name) => /^clang-(\d+)$/.exec(name)?.[1] ?? []).map(Number)
+  if (versions.length > 0) {
+    const version = Math.max(...versions)
+    return { command: `clang-${version}`, version }
+  }
+  if (!isOnPath('clang', machine)) return undefined
+  const { stdout } = spawnSync('clang', ['--version'], { encoding: 'utf8', env: machine.env })
+  // NaN if it does not say: then Blood finds out.
+  return { command: 'clang', version: Number(/\bversion (\d+)/.exec(stdout ?? '')?.[1]) }
 }
 
 /** Fails if a tool is missing, before anything is built. Returns the environment for `buildTargets`. */
 export function prepare(list: Target[], machine: Machine): Machine {
   if (list.length === 0) return machine
   requireBlood(machine)
+  if (list.includes('host')) requireHostBlood(machine)
   if (list.includes('ios')) {
     if (machine.os !== 'darwin') throw new UserError('the ios platform needs macOS with Xcode')
     if (!isOnPath('xcodebuild', machine)) {
@@ -133,7 +165,10 @@ export function buildTargets(config: Config, root: string, list: Target[], machi
       '--rt-prefix', config.rtPrefix, '--emit-header', inRoot(files.header),
     ]
     // Blood looks for the package from its working directory, not from the path it is given.
-    runTool('blood', args, bloodDir, machine)
+    // Blood prefers BLOOD_CC over the NDK's clang for every target, and a host clang cannot compile for Android.
+    const { BLOOD_CC: _hostCompiler, ...withoutCc } = machine.env
+    const env = target === 'android-arm64' ? withoutCc : machine.env
+    runTool('blood', args, bloodDir, { ...machine, env })
   }
 
   const temporary = mkdtempSync(join(tmpdir(), 'blood-rn-'))

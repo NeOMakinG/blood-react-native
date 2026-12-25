@@ -2,10 +2,11 @@
 import { existsSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { dirname, join, relative, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
-import { buildTargets, PLATFORMS, prepare, requireBlood, targets } from './build.ts'
+import { buildTargets, PLATFORMS, prepare, requireHostBlood, targets } from './build.ts'
 import { parseConfig, sameFile, type Config, type Locations } from './config.ts'
 import { checkInterfacePath, extractInterface } from './extract.ts'
 import { MARKER } from './emit/header.ts'
+import { NITRO_VERSION } from './emit/npm.ts'
 import {
   checkFiles, containedFile, realDirectory, realFile, refuseLinks, removeFiles, withoutHandWritten, writeFile, writeFiles,
 } from './files.ts'
@@ -86,6 +87,7 @@ function main(argv: string[]): number {
   const config = readConfig(locations)
   switch (command) {
     case 'extract':
+      requireHostBlood(thisMachine)
       extract(config, locations)
       return 0
     case 'sync':
@@ -189,7 +191,7 @@ function setAside<T>(exports: string, action: () => T): T {
 
 function all(config: Config, locations: Locations, platform: string): void {
   const { outDir: root } = locations
-  requireBlood(thisMachine)
+  requireHostBlood(thisMachine)
   const list = targets(platform, thisMachine)
   const machine = prepare(list, thisMachine)
   extract(config, locations)
@@ -199,7 +201,7 @@ function all(config: Config, locations: Locations, platform: string): void {
 }
 
 function init(dir: string, platform: string, install: boolean): void {
-  requireBlood(thisMachine)
+  requireHostBlood(thisMachine)
   const { config, files } = scaffold(dir)
   const list = install ? targets(platform, thisMachine) : []
   const machine = prepare(list, thisMachine)
@@ -227,8 +229,12 @@ function init(dir: string, platform: string, install: boolean): void {
 The module is ready. Its source is blood/main.blood, its configuration blood-rn.json; the rest is generated.
 After a change: ${cd}${install ? '' : 'npm install && '}blood-rn all
 
-In an Expo app: npm install --install-links <path of the module>, then add "${config.package.name}" to the plugins of app.json.
+In an Expo app:
+  npm install --save-exact react-native-nitro-modules@${NITRO_VERSION}
+  npm install --install-links <path of the module>
+then add "${config.package.name}" to the plugins of app.json, and build the app: npx expo run:android --all-arch or npx expo run:ios
 After a change, install the new copy: npm uninstall ${config.package.name} && npm install --install-links <path of the module>
+Then build the app again with the same command. A reload does not load the new library.
 Put install-links=true in the .npmrc of the app, or a later npm install replaces the copy by a link.`)
 }
 

@@ -103,8 +103,8 @@ const OWN_DEPENDENCIES = [
 
 /** The oldest Android that Blood's libraries run on. */
 const MIN_ANDROID_SDK = 28
-/** The oldest iOS that Expo SDK 57 supports. */
-const MIN_IOS = '16.4'
+/** The iOS that Blood builds its libraries for. It has no option for an older one. */
+const MIN_IOS = '17.0'
 
 /** Nitrogen refuses these in names and namespaces. */
 const NITRO_RESERVED = ['core', 'nitro', 'NitroModules']
@@ -163,7 +163,7 @@ export function parseConfig(json: unknown, locations = DEFAULT_LOCATIONS): Confi
   if (!Number.isInteger(androidMinSdk) || (androidMinSdk as number) < MIN_ANDROID_SDK) {
     problems.add('androidMinSdk', `expected an API level from ${MIN_ANDROID_SDK}, got ${show(androidMinSdk)}`)
   }
-  const iosDeploymentTarget = text('iosDeploymentTarget', /^\d{1,3}\.\d{1,3}$/, 'an iOS version like "16.4"', MIN_IOS)
+  const iosDeploymentTarget = text('iosDeploymentTarget', /^\d{1,3}\.\d{1,3}$/, 'an iOS version like "17.0"', MIN_IOS)
   if (iosDeploymentTarget !== '' && compareVersions(iosDeploymentTarget, MIN_IOS) < 0) {
     problems.add('iosDeploymentTarget', `must be at least ${MIN_IOS}, got "${iosDeploymentTarget}"`)
   }

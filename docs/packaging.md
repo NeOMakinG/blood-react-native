@@ -120,8 +120,13 @@ to the settings that they find, so an assignment after them would remove theirs.
 | Platform | Built on | Needs | Result |
 |---|---|---|---|
 | `android` | Linux, macOS | Blood, NDK r27 or newer | `libbmysensor.so` for arm64-v8a |
-| `ios` | macOS | Blood, Xcode | xcframework for arm64 devices and arm64 simulators |
-| `host` | Linux, macOS | Blood | only the C header; shows that the package compiles |
+| `ios` | macOS | Blood, Xcode | xcframework for arm64 devices and arm64 simulators, iOS 17.0 or newer |
+| `host` | Linux, macOS | Blood, on Linux clang 16 or newer | only the C header; shows that the package compiles |
+
+`init`, `all` and `extract` run the Blood package on your computer, so on Linux they need clang 16 or newer for every
+platform: `sudo apt install clang lld` on Debian and Ubuntu. They check this before they write anything. Blood takes the
+`clang-<version>` with the highest version on `PATH`, or else `clang`; `BLOOD_CC` chooses another one for host builds (the Android build ignores `BLOOD_CC`, because it must use the NDK's clang). On macOS, Xcode has it.
+Only `blood-rn build --platform android` works without: it uses the clang of the NDK.
 
 The NDK comes from `ANDROID_NDK_HOME`, or else it is the newest one in `ANDROID_HOME` (or `ANDROID_SDK_ROOT`). Its version is
 read from `source.properties`; directories without that file are ignored.
@@ -136,9 +141,11 @@ The app needs a development build (not Expo Go) and Nitro, in the exact version 
 
 ```sh
 echo "install-links=true" >> .npmrc
-npm install react-native-nitro-modules@0.37.2
+npm install --save-exact react-native-nitro-modules@0.37.2
 npm install --install-links ../my-sensor        # or the .tgz file of `npm pack`
 ```
+
+Without `--save-exact` npm saves `^0.37.2`, and a later install can bring a Nitro version that does not fit the generated C++.
 
 `--install-links` copies the package, like an install from a registry. Without it npm makes a symbolic link, and Metro
 then also bundles the `react-native` in the `node_modules` of the module. The line in `.npmrc` does the same for every later
@@ -160,14 +167,48 @@ npx expo run:ios
 `expo run` creates the native projects if there are none, and applies the plugin then. It does not apply a new plugin to
 projects that exist, so run `expo prebuild` once after adding it. Without `--all-arch`, Expo builds for the ABI of the connected emulator or device, and overrides the setting of the plugin.
 
+### Using it
+
+The package exports one object with the operations of the service, the two error classes, and a type for each struct and enum.
+For the sample service of `init`:
+
+```ts
+import { mySensor, BloodError, BloodTrap } from 'my-sensor'
+
+try {
+  mySensor.greet('World')     // 'Hello, World!'
+  mySensor.divide(1, 0)       // throws
+} catch (e) {
+  if (e instanceof BloodError) console.log(e.type, e.message)        // the operation failed; type is 'DivByZero'
+  else if (e instanceof BloodTrap) console.log(e.code, e.message)    // a bug in the Blood code, like an integer overflow
+  else throw e                                                       // for example an argument of the wrong type
+}
+```
+
+### Errors
+
+An error in the `fails` of an operation becomes a `BloodError`:
+
+- `type` is the name of the Blood error, like `'DivByZero'`. Compare this one. The comment of each function in `src/index.ts`
+  lists the names that it can throw.
+- `message` is the error as Blood's `Show` prints it.
+
+**The fields of an error reach JS only as text in `message`.** For `EmptyText { length: 2 }`, `type` is `'EmptyText'` and
+`message` is `'EmptyText { length: 2 }'`; there is no `e.length`. Do not parse the message. If the app needs the value, return it
+in a struct, or declare one error for each case.
+
+A trap becomes a `BloodTrap` with the number of the trap in `code`. The CLI's README lists
+[the other errors](../packages/cli/README.md#errors-in-js).
+
 ### After a change of the module
 
 ```sh
 (cd ../my-sensor && blood-rn all)
 npm uninstall my-sensor && npm install --install-links ../my-sensor
+npx expo run:android --all-arch     # build the app again; for iOS: npx expo run:ios
 ```
 
-Then build the app again. `npm install --install-links ../my-sensor` alone says "up to date" and keeps the old copy, as long as
+The last step is necessary: the Blood library is part of the app, so a reload of the JS does not bring the new one. `npm install --install-links ../my-sensor` alone says "up to date" and keeps the old copy, as long as
 the module has the same version. A `.tgz` file does not need the uninstall: run `npm pack` in the module again and install the file.
 
 Always build in the source directory of the module. The copy in `node_modules` has no Blood sources, and the next
@@ -175,7 +216,7 @@ install replaces it.
 
 ### The config plugin
 
-`app.plugin.js` changes `android/gradle.properties` when `expo prebuild` runs:
+`app.plugin.js` changes the native projects when `expo prebuild` runs. In `android/gradle.properties`:
 
 | Property | Value | Why |
 |---|---|---|
@@ -183,7 +224,20 @@ install replaces it.
 | `reactNativeArchitectures` | `arm64-v8a` | the only ABI that Blood builds |
 | `expo.useLegacyPackaging` | `true` | an emulator only translates libraries that are extracted from the APK |
 
-If a property is there several times, one line stays. The plugin replaces the same settings of `expo-build-properties`. If an app uses both, the plugin that comes first in `plugins`
-has the last word, so put the module first. It changes nothing on iOS: the podspec excludes x86_64 for the simulator, also
-for the app. If a module sets `iosDeploymentTarget` above 16.4, raise the one of the app too, with `ios.deploymentTarget` of
-`expo-build-properties`.
+If a property is there several times, one line stays.
+
+On iOS it raises the lowest iOS version of the app to `iosDeploymentTarget` of the module (17.0), unless the app or another
+module asks for a higher one:
+
+| File | Setting | For |
+|---|---|---|
+| `ios/Podfile.properties.json` | `ios.deploymentTarget` | the pods |
+| `ios/<App>.xcodeproj` | `IPHONEOS_DEPLOYMENT_TARGET`, where it is set | the app itself |
+
+Blood builds its iOS libraries for iOS 17.0 and has no option for an older one, while Expo SDK 57 starts at 16.4. **An app with
+a Blood module therefore does not run on iOS 16.** In an app without `expo prebuild`, set both
+yourself. Otherwise `pod install` stops, because the pod "required a higher minimum deployment target".
+The podspec excludes x86_64 for the simulator, also for the app.
+
+The plugin replaces the same settings of `expo-build-properties`, except for higher versions. If an app uses both, the plugin
+that comes first in `plugins` has the last word, so put the module first.

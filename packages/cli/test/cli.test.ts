@@ -42,11 +42,13 @@ function project(t: TestContext): string {
   return dir
 }
 
-/** A directory with a `blood` command that runs `script`. */
+/** A PATH with a `blood` command that runs `script`, and the clang that Blood needs on Linux. */
 function fakeBlood(t: TestContext, script: string): string {
   const dir = tempDir(t)
-  writeFileSync(join(dir, 'blood'), `#!/bin/sh\n${script}\n`)
-  chmodSync(join(dir, 'blood'), 0o755)
+  for (const [name, content] of [['blood', script], ['clang-16', '']] as const) {
+    writeFileSync(join(dir, name), `#!/bin/sh\n${content}\n`)
+    chmodSync(join(dir, name), 0o755)
+  }
   return `${dir}:/usr/bin:/bin`
 }
 
@@ -245,7 +247,7 @@ test('extract: errors, which leave interface.json alone', (t) => {
   assert.equal(readFileSync(join(dir, 'blood/exports.blood'), 'utf8'), old)
 
   rmSync(join(dir, 'blood'), { recursive: true })
-  assert.match(run(dir, ['extract']).stderr, /^blood-rn: bloodDir blood does not exist/)
+  assert.match(run(dir, ['extract'], fakeBlood(t, '')).stderr, /^blood-rn: bloodDir blood does not exist/)
   assert.equal(readFileSync(join(dir, 'interface.json'), 'utf8'), OLD_INTERFACE)
 })
 

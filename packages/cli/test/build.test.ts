@@ -9,6 +9,8 @@ import { parseConfig } from '../src/config.ts'
 import type { Machine } from '../src/tools.ts'
 import { FIXTURES, helloConfig, PACKAGE, tempDir } from './helpers.ts'
 
+const CLI = join(PACKAGE, 'dist/cli.js')
+
 /** Writes its directory and arguments to `$LOG`. */
 const LOG_CALL = 'echo "$(basename "$0") in $(pwd -P): $*" >> "$LOG"\n'
 /** Creates the files after `-o` and `--emit-header`, like `blood build`. */
@@ -39,7 +41,8 @@ function setup(t: TestContext, os: NodeJS.Platform, tools: Record<string, string
   const root = realpathSync(tempDir(t))
   const bin = realpathSync(tempDir(t))
   mkdirSync(join(root, 'blood'))
-  for (const [name, content] of Object.entries(tools)) script(join(bin, name), content)
+  // Linux needs a clang. This one is enough, whatever the computer has.
+  for (const [name, content] of Object.entries({ 'clang-16': '', ...tools })) script(join(bin, name), content)
   const log = join(bin, 'log')
   writeFileSync(log, '')
   const calls = (): string[] =>
@@ -157,6 +160,31 @@ test('missing tools are reported before anything is built', (t) => {
   assert.deepEqual(calls(), [''])
 })
 
+test('clang on Linux: missing, too old, or good', (t) => {
+  /** Checks the computer with only Blood and these on PATH. */
+  const check = (tools: Record<string, string>, list: Target[] = ['host'], os: NodeJS.Platform = 'linux', env = {}) => () => {
+    const bin = tempDir(t)
+    for (const [name, content] of Object.entries({ blood: BLOOD, ...tools })) script(join(bin, name), content)
+    return prepare(list, { os, env: { PATH: `${join(bin, 'none')}:${bin}`, ...env } })
+  }
+  const says = (version: string): string => `echo "Ubuntu clang version ${version}"`
+  refuses(check({}), '`clang` was not found on PATH: Blood needs clang 16 or newer to compile. On Debian or Ubuntu: `sudo apt install clang lld`')
+  refuses(check({ clang: says('14.0.0-1ubuntu1') }), '`clang` is version 14, which is too old: Blood needs clang 16 or newer')
+  refuses(check({ 'clang-9': '', 'clang-15': '', 'clang-cpp-20': '' }), '`clang-15` is version 15, which is too old')
+  // Blood prefers a name with a version.
+  refuses(check({ 'clang-14': '', clang: says('21.1.8') }), '`clang-14` is version 14, which is too old')
+  check({ 'clang-9': '', 'clang-16': '', clang: says('14.0.0') })()
+  check({ clang: says('16.0.6 (15~deb12u1)') })()
+  check({ clang: 'exit 1' })()
+
+  check({}, ['host'], 'linux', { BLOOD_CC: '/opt/llvm/bin/clang' })()
+  check({}, ['host'], 'darwin')()
+  // This one compiles with the clang of the NDK.
+  const ndk = tempDir(t)
+  installNdk(ndk, '27.2.12479018')
+  check({}, ['android'], 'linux', { ANDROID_NDK_HOME: ndk })()
+})
+
 test('the NDK of the Android SDK', (t) => {
   const { machine } = setup(t, 'linux', { blood: BLOOD })
   const find = (env: NodeJS.ProcessEnv): string | undefined =>
@@ -248,4 +276,20 @@ test('without nitrogen in node_modules, npx gets the version that fits', (t) => 
   const result = cli(project, 'all', '--platform', 'none')
   assert.match(result.stderr, /`npx --yes nitrogen@0\.37\.2` failed with exit code 5/)
   assert.equal(project.calls().at(-1), 'npx in ROOT: --yes nitrogen@0.37.2')
+})
+
+test('the Android build does not pass BLOOD_CC to Blood (it would replace the NDK clang)', (t) => {
+  const bin = tempDir(t)
+  const log = join(bin, 'env.log')
+  writeFileSync(join(bin, 'blood'), `#!/bin/sh\necho "CC=\${BLOOD_CC:-unset} $*" >> '${log}'\n`)
+  chmodSync(join(bin, 'blood'), 0o755)
+  const dir = tempDir(t)
+  cpSync(join(FIXTURES, 'blood-rn.json'), join(dir, 'blood-rn.json'))
+  mkdirSync(join(dir, 'blood'))
+  const ndk = join(tempDir(t), 'ndk')
+  installNdk(ndk, '27.1.12297006')
+  const env = { ...process.env, PATH: `${bin}:/usr/bin:/bin`, BLOOD_CC: '/usr/bin/clang-host', ANDROID_NDK_HOME: ndk }
+  const result = spawnSync(process.execPath, [CLI, 'build', '--platform', 'android'], { cwd: dir, encoding: 'utf8', env })
+  assert.equal(result.status, 0, result.stderr + result.stdout)
+  assert.match(readFileSync(log, 'utf8'), /^CC=unset .*android-arm64/m)
 })

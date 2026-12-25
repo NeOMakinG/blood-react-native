@@ -111,7 +111,7 @@ test('config: packaging defaults', () => {
     private: true,
   })
   assert.equal(config.androidMinSdk, 28)
-  assert.equal(config.iosDeploymentTarget, '16.4')
+  assert.equal(config.iosDeploymentTarget, '17.0')
   assert.deepEqual([config.extraHybrids, config.handWritten], [[], []])
 })
 
@@ -147,9 +147,11 @@ test('config: platform versions', () => {
     if (androidMinSdk === null) assert.equal(parseConfig(helloConfig({ androidMinSdk })).androidMinSdk, 28)
     else refusesConfig({ androidMinSdk }, 'androidMinSdk: expected an API level from 28, got')
   }
-  refusesConfig({ iosDeploymentTarget: '16' }, 'iosDeploymentTarget: expected an iOS version like "16.4"')
-  refusesConfig({ iosDeploymentTarget: '15.1' }, 'iosDeploymentTarget: must be at least 16.4, got "15.1"')
-  assert.equal(parseConfig(helloConfig({ iosDeploymentTarget: '16.10' })).iosDeploymentTarget, '16.10')
+  refusesConfig({ iosDeploymentTarget: '17' }, 'iosDeploymentTarget: expected an iOS version like "17.0"')
+  for (const iosDeploymentTarget of ['16.4', '9.0']) {
+    refusesConfig({ iosDeploymentTarget }, `iosDeploymentTarget: must be at least 17.0, got "${iosDeploymentTarget}"`)
+  }
+  assert.equal(parseConfig(helloConfig({ iosDeploymentTarget: '100.0' })).iosDeploymentTarget, '100.0')
 })
 
 test('config: names that Android, CMake or Kotlin take', () => {

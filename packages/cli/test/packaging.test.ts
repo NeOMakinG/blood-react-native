@@ -24,7 +24,7 @@ const custom = files({
     homepage: 'https://acme.example/hello', private: false,
   },
   androidMinSdk: 30,
-  iosDeploymentTarget: '17.0',
+  iosDeploymentTarget: '18.0',
   extraHybrids: ['bench/HybridBench.cpp'],
   outputs: {
     spec: 'ts/api/Hello.nitro.ts', index: 'ts/api/hello.ts', codec: 'ts/codec.ts', nitroJson: 'config/nitro.json',
@@ -112,7 +112,7 @@ test('Android', () => {
 
 test('iOS', () => {
   includes(
-    'AcmeHello.podspec', 's.name         = "AcmeHello"', ':ios => "17.0"', 'ios/AcmeHelloBlood.xcframework',
+    'AcmeHello.podspec', 's.name         = "AcmeHello"', ':ios => "18.0"', 'ios/AcmeHelloBlood.xcframework',
     `in #{__dir__}. " \\\n    "Run blood-rn build --platform ios ${REBUILD}"\nend`,
     'nitrogen/generated/ios/AcmeHello+autolinking.rb', ...CPP.map((file) => `    "${file}",\n`),
   )

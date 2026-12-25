@@ -17,7 +17,7 @@ Pod::Spec.new do |s|
   s.license      = package["license"]
   s.authors      = package["author"] || package["name"]
 
-  s.platforms    = { :ios => "16.4" }
+  s.platforms    = { :ios => "17.0" }
   s.source       = { :git => "#{homepage}.git", :tag => "#{s.version}" }
 
   s.source_files = [

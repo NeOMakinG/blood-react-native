@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process'
-import { accessSync, constants, existsSync, statSync } from 'node:fs'
+import { accessSync, constants, existsSync, readdirSync, statSync } from 'node:fs'
 import { delimiter, dirname, join, relative, resolve } from 'node:path'
 import { UserError } from './problems.ts'
 
@@ -11,8 +11,21 @@ export interface Machine {
 
 export const thisMachine: Machine = { os: process.platform, env: process.env }
 
-export function isOnPath(command: string, { env }: Machine): boolean {
-  return (env['PATH'] ?? '').split(delimiter).some((dir) => dir !== '' && isExecutable(join(dir, command)))
+const pathDirectories = ({ env }: Machine): string[] => (env['PATH'] ?? '').split(delimiter).filter((dir) => dir !== '')
+
+export function isOnPath(command: string, machine: Machine): boolean {
+  return pathDirectories(machine).some((dir) => isExecutable(join(dir, command)))
+}
+
+/** The names of the files on PATH that can be run. */
+export function commandsOnPath(machine: Machine): string[] {
+  return pathDirectories(machine).flatMap((dir) => {
+    try {
+      return readdirSync(dir).filter((name) => isExecutable(join(dir, name)))
+    } catch {
+      return []
+    }
+  })
 }
 
 function isExecutable(file: string): boolean {

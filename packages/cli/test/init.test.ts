@@ -14,11 +14,11 @@ function run(cwd: string, args: string[], env = process.env) {
   return spawnSync(process.execPath, [CLI, ...args], { cwd, encoding: 'utf8', env })
 }
 
-/** An environment with these commands, and a Blood whose package has the interface of the hello module. */
+/** An environment with these commands, a clang, and a Blood whose package has the interface of the hello module. */
 function fakeTools(t: TestContext, tools: Record<string, string>): NodeJS.ProcessEnv {
   const bin = tempDir(t)
   const blood = `cat '${join(FIXTURES, 'interface.json')}'`
-  for (const [name, content] of Object.entries({ blood, ...tools })) {
+  for (const [name, content] of Object.entries({ blood, 'clang-16': '', ...tools })) {
     writeFileSync(join(bin, name), `#!/bin/sh\n${content}\n`)
     chmodSync(join(bin, name), 0o755)
   }
@@ -31,6 +31,7 @@ test('init: a module whose Blood package passes its test', { skip: hasBlood ? fa
   const made = run(parent, ['init', 'react-native-my-camera2', '--no-install'])
   assert.equal(made.status, 0, made.stderr)
   assert.match(made.stdout, /After a change: cd react-native-my-camera2 && npm install && blood-rn all\n/)
+  assert.match(made.stdout, /^  npm install --save-exact react-native-nitro-modules@0\.37\.2$/m)
   assert.match(made.stdout, /add "react-native-my-camera2" to the plugins of app\.json/)
 
   assert.deepEqual(JSON.parse(readFileSync(join(dir, 'blood-rn.json'), 'utf8')), {
@@ -97,10 +98,18 @@ test('init: into a new repository, with a missing tool found first', (t) => {
   assert.match(refused.stderr, /^blood-rn: the Android NDK was not found/)
   assert.ok(!existsSync(join(dir, 'blood-rn.json')), 'nothing is written')
 
-  // Blood runs in every case.
+  // Blood runs in every case, and on Linux it compiles with clang.
   const empty = { PATH: tempDir(t) }
   for (const args of [['--no-install'], ['--platform', 'none'], []]) {
     assert.match(run(dir, ['init', ...args], empty).stderr, /^blood-rn: `blood` was not found on PATH; install Blood first/)
+    assert.ok(!existsSync(join(dir, 'blood-rn.json')), 'nothing is written')
+  }
+  const noClang = tempDir(t)
+  writeFileSync(join(noClang, 'blood'), '#!/bin/sh\n')
+  chmodSync(join(noClang, 'blood'), 0o755)
+  for (const args of [['--no-install'], ['--platform', 'none'], []]) {
+    if (process.platform !== 'linux') break
+    assert.match(run(dir, ['init', ...args], { PATH: noClang }).stderr, /^blood-rn: `clang` was not found on PATH: .*`sudo apt install clang lld`/)
     assert.ok(!existsSync(join(dir, 'blood-rn.json')), 'nothing is written')
   }
 })

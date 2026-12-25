@@ -15,6 +15,33 @@ Call [Blood](https://github.com/anomalyco/blood) code from React Native as a nor
 TS/JS -> JSI -> C++ glue (Nitro HybridObject) -> C ABI -> Blood (.a on iOS, .so on Android)
 ```
 
+## Try it
+
+Needs Node 22, Blood 0.0.22 (`curl -fsSL https://github.com/anomalyco/blood/raw/v0.0.22/tools/install/install.sh | sh -s -- --version 0.0.22`, then `~/.blood/bin` on `PATH`), and for apps Android NDK r27+ / JDK 17, or Xcode 26 + CocoaPods.
+
+```sh
+git clone https://github.com/NeOMakinG/blood-react-native && cd blood-react-native
+
+# 1. the generator
+(cd packages/cli && npm ci && npm run build)
+
+# 2. look at the Blood module and generate the Nitro module from it
+cat examples/hello-module/blood/main.blood           # a service annotated with @derive(rn.Module)
+cd examples/hello-module
+node ../../packages/cli/dist/cli.js extract           # runs `blood run`, writes interface.json
+node ../../packages/cli/dist/cli.js generate          # exports.blood, specs, typed index.ts, C++ glue
+npm ci && npm run specs                               # nitrogen
+
+# 3. run it in an Expo development build
+./build-blood.sh android      # or: ./build-blood.sh ios
+cd ../app && npm ci
+npx expo run:android --all-arch    # or: npx expo run:ios
+```
+
+The app shows a self-test of every supported type, the error cases and a trap. See
+[examples/README.md](examples/README.md) for requirements and
+[packages/cli/README.md](packages/cli/README.md) for the CLI.
+
 ## Early numbers (rough, hand-written milestone-1 bridge, one workload)
 
 Measured with the hand-written bridge, before the generator.

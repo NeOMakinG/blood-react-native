@@ -1,0 +1,15 @@
+namespace trapstate.main;
+
+test "a stateful layer keeps its state inside one provide, and starts again in the next" {
+    provide { Ledger.PerCall } {
+        assert Ledger.bump(false) && Ledger.bump(false)
+        assert Ledger.look() == 2002
+    }
+    provide { Ledger.PerCall } { assert Ledger.look() == 0 }
+}
+
+test "defer runs when the body returns" {
+    let log: [u8; 2] = [0u8; 2]
+    deferred(mut log, false)
+    assert log[0] == 1 && log[1] == 1
+}

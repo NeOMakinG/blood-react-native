@@ -123,6 +123,45 @@ static void errors() {
   EQUAL(thrown([] { uint8_t out[4]; bridge::readStored(out, 4); }), "Blood lost the result of a call");
 }
 
+// Packed values go through as bytes; codec.ts writes and reads them. packages/cli/test tests both together.
+static void packed() {
+  using Bytes = std::vector<uint8_t>;
+  const auto content = [](const std::shared_ptr<ArrayBuffer>& b) { return Bytes(b->data(), b->data() + b->size()); };
+  Bytes a = {0, 0, 0, 0, 0, 0, 0xF0, 0x3F, 0, 0, 0, 0, 0, 0, 0x04, 0xC0, 2, 'h', 'i'};
+  Bytes b = {0, 0, 0, 0, 0, 0, 0x08, 0x40, 0, 0, 0, 0, 0, 0, 0x04, 0x40, 0};
+  const Bytes mid = {0, 0, 0, 0, 0, 0, 0, 0x40, 0, 0, 0, 0, 0, 0, 0, 0, 3, 'h', 'i', '-'};
+  CHECK(content(hello.midpoint(buffer(a), buffer(b))) == mid);
+  // Too large for the first buffer: a count of 100000, then that many zeros.
+  Bytes zeros(100003);
+  zeros[0] = 0xA0, zeros[1] = 0x8D, zeros[2] = 0x06;
+  CHECK(content(hello.evens(buffer(zeros))) == zeros);
+
+  Bytes numbers = {3, 2, 1, 0xD8, 0x04};
+  CHECK(hello.sumAll(buffer(numbers)) == 300);
+  Bytes lowest = {3, 0xFF, 0xFF, 0xFF, 0xFF, 0x0F, 0xFF, 0xFF, 0xFF, 0xFF, 0x0F, 0xFF, 0xFF, 0xFF, 0xFF, 0x0F};
+  CHECK(hello.sumAll(buffer(lowest)) == -6442450944);
+
+  Bytes names = {2, 3, 'A', 'd', 'a', 4, 'Z', 'o', 0xC3, 0xAB};
+  CHECK((content(hello.findName(buffer(names), "Zo")) == Bytes{1, 4, 'Z', 'o', 0xC3, 0xAB}));
+  CHECK(content(hello.findName(buffer(names), "x")) == Bytes{0});
+  for (uint8_t color : {0, 1, 2}) {
+    Bytes in = {color};
+    CHECK(content(hello.nextColor(buffer(in))) == Bytes{static_cast<uint8_t>((color + 1) % 3)});
+  }
+
+  CHECK(hello.bigMul(-3000000000, 3) == -9000000000);
+  CHECK(hello.bigMul(INT64_MIN, 1) == INT64_MIN);
+  EQUAL(thrown([] { hello.bigMul(INT64_MAX, 2); }), "[blood:Overflow] Overflow {}");
+
+  EQUAL(thrown([] { hello.sumAll(ArrayBuffer::wrap(nullptr, 0, nullptr)); }),
+        "[blood:BadArgument] parameter `xs` is malformed at byte 0 of 0");
+  Bytes unknown = {3};
+  EQUAL(thrown([&] { hello.nextColor(buffer(unknown)); }).substr(0, 43), "[blood:BadArgument] parameter `c` is malfor");
+  EQUAL(thrown([&] { hello.midpoint(buffer(a), buffer(numbers)); }).substr(0, 43),
+        "[blood:BadArgument] parameter `b` is malfor");
+  CHECK(hello.sumAll(buffer(numbers)) == 300);
+}
+
 static void traps() {
   EQUAL(hello.greet("x"), "Hello, x!");
   for (int i = 0; i < 3; ++i) {
@@ -139,7 +178,7 @@ static void traps() {
 }
 
 int main() {
-  const auto all = [] { scalars(); integerRanges(); strings(); invalidUtf8(); bytes(); errors(); traps(); };
+  const auto all = [] { scalars(); integerRanges(); strings(); invalidUtf8(); bytes(); errors(); packed(); traps(); };
   all();
   std::thread(all).join();
   std::printf(failures ? "%d check(s) failed\n" : "hello glue: all checks passed\n", failures);

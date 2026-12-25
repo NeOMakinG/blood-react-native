@@ -1,0 +1,31 @@
+{
+  "expo": {
+    "name": "Craby RN Example",
+    "slug": "craby-rn-example",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "dev.bloodrn.craby"
+    },
+    "android": {
+      "predictiveBackGestureEnabled": false,
+      "package": "dev.bloodrn.craby"
+    },
+    "newArchEnabled": true,
+    "plugins": [
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "minSdkVersion": 28,
+            "buildArchs": ["arm64-v8a"],
+            "useLegacyPackaging": true
+          }
+        }
+      ],
+      "expo-status-bar"
+    ]
+  }
+}

@@ -1,0 +1,109 @@
+/// Ways to write `reverse(data: [u8]) -> Vec<u8>`. run.sh times each one through the C ABI.
+namespace reverse_bench;
+
+/// The version in examples/hello-module before this benchmark.
+priv fn push_loop(data: [u8]) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for i in 0..data.len() { out.push(data[data.len() - 1 - i]) }
+    out
+}
+
+priv fn push_reserved(data: [u8]) -> Vec<u8> {
+    let out: Vec<u8> = Vec.with_capacity(data.len())
+    for i in 0..data.len() { out.push(data[data.len() - 1 - i]) }
+    out
+}
+
+priv fn from_fn(data: [u8]) -> Vec<u8> { Vec.from_fn(data.len()) { i => data[data.len() - 1 - i] } }
+
+priv fn comprehension(data: [u8]) -> Vec<u8> { [data[data.len() - 1 - i] for i in 0..data.len()] }
+
+priv fn copy_reverse(data: [u8]) -> Vec<u8> {
+    let out = data.to_vec()
+    out.reverse()
+    out
+}
+
+priv fn filled_index(data: [u8]) -> Vec<u8> {
+    let n = data.len()
+    let out = Vec.filled(n, 0u8)
+    for i in 0..n { out[i] = data[n - 1 - i] }
+    out
+}
+
+/// One borrow of the whole buffer, so the loop has no copy-on-write check per item.
+priv fn filled_slice(data: [u8]) -> Vec<u8> {
+    let n = data.len()
+    let out = Vec.filled(n, 0u8)
+    let dst = out.slice_mut(0, n)
+    for i in 0..n { dst[i] = data[n - 1 - i] }
+    out
+}
+
+/// 8 bytes at a time.
+priv fn words(data: [u8]) -> Vec<u8> {
+    let n = data.len()
+    let out = Vec.filled(n, 0u8)
+    let dst = out.slice_mut(0, n)
+    let i: u64 = 0
+    while i + 8 <= n {
+        std.bytes.store_u64_le_slice(mut dst, i, std.bytes.load_u64_le(data, n - 8 - i).swap_bytes())
+        i += 8
+    }
+    while i < n {
+        dst[i] = data[n - 1 - i]
+        i += 1
+    }
+    out
+}
+
+/// Writes into reserved memory that is never zero-filled.
+priv fn spare(data: [u8]) -> Vec<u8> {
+    let n = data.len()
+    let out: Vec<u8> = []
+    let i = n
+    let _ = out.write_spare_u8(n) { w =>
+        w.push_with(n) {
+            i -= 1
+            data[i]
+        }
+    }
+    out
+}
+
+/// The same with a plain loop; `push` checks the reserved room for each byte.
+priv fn spare_push(data: [u8]) -> Vec<u8> {
+    let n = data.len()
+    let out: Vec<u8> = []
+    let _ = out.write_spare_u8(n) { w =>
+        for i in 0..n { w.push(data[n - 1 - i]) }
+    }
+    out
+}
+
+/// Reads the result, so the work cannot be dropped.
+priv fn touch(v: Vec<u8>) -> u64 { if v.is_empty() { 0 } else { v[0].to_u64() + v[v.len() - 1].to_u64() } }
+
+@export("rev_push_loop") pub fn x_push_loop(data: [u8]) -> u64 { touch(push_loop(data)) }
+@export("rev_push_reserved") pub fn x_push_reserved(data: [u8]) -> u64 { touch(push_reserved(data)) }
+@export("rev_from_fn") pub fn x_from_fn(data: [u8]) -> u64 { touch(from_fn(data)) }
+@export("rev_comprehension") pub fn x_comprehension(data: [u8]) -> u64 { touch(comprehension(data)) }
+@export("rev_copy_reverse") pub fn x_copy_reverse(data: [u8]) -> u64 { touch(copy_reverse(data)) }
+@export("rev_filled_index") pub fn x_filled_index(data: [u8]) -> u64 { touch(filled_index(data)) }
+@export("rev_filled_slice") pub fn x_filled_slice(data: [u8]) -> u64 { touch(filled_slice(data)) }
+@export("rev_words") pub fn x_words(data: [u8]) -> u64 { touch(words(data)) }
+@export("rev_spare") pub fn x_spare(data: [u8]) -> u64 { touch(spare(data)) }
+@export("rev_spare_push") pub fn x_spare_push(data: [u8]) -> u64 { touch(spare_push(data)) }
+
+pub fn main() {}
+
+test "every variant reverses" {
+    for n: u64 in 0..70 {
+        let data: Vec<u8> = [(i * 7 + 3).to_u8() for i: u64 in 0..n]
+        let want = push_loop(data)
+        assert want.len() == n && (n == 0 || want[0] == data[n - 1])
+        assert push_reserved(data) == want && from_fn(data) == want && comprehension(data) == want
+        assert copy_reverse(data) == want && filled_index(data) == want && filled_slice(data) == want
+        assert words(data) == want && spare(data) == want && spare_push(data) == want
+    }
+}

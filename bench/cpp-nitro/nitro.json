@@ -1,0 +1,8 @@
+{
+  "$schema": "https://nitro.margelo.com/nitro.schema.json",
+  "cxxNamespace": ["cpphello"],
+  "ios": { "iosModuleName": "CppHello" },
+  "android": { "androidNamespace": ["cpphello"], "androidCxxLibName": "CppHello" },
+  "autolinking": { "CppHello": { "all": { "language": "c++", "implementationClassName": "HybridCppHello" } } },
+  "ignorePaths": ["**/node_modules"]
+}

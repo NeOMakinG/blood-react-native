@@ -1,7 +1,36 @@
 {
-  "version": 1,
+  "version": 2,
   "module": "Hello",
   "service": "Hello",
+  "types": [
+    {
+      "name": "Point",
+      "kind": "struct",
+      "fields": [
+        {
+          "name": "x",
+          "type": "f64"
+        },
+        {
+          "name": "y",
+          "type": "f64"
+        },
+        {
+          "name": "label",
+          "type": "str"
+        }
+      ]
+    },
+    {
+      "name": "Color",
+      "kind": "enum",
+      "variants": [
+        "Red",
+        "Green",
+        "Blue"
+      ]
+    }
+  ],
   "functions": [
     {
       "name": "add",
@@ -89,6 +118,122 @@
       "returns": "i32",
       "fails": [
         "DivByZero"
+      ],
+      "async": false
+    },
+    {
+      "name": "midpoint",
+      "params": [
+        {
+          "name": "a",
+          "type": {
+            "kind": "named",
+            "name": "Point"
+          }
+        },
+        {
+          "name": "b",
+          "type": {
+            "kind": "named",
+            "name": "Point"
+          }
+        }
+      ],
+      "returns": {
+        "kind": "named",
+        "name": "Point"
+      },
+      "fails": [],
+      "async": false
+    },
+    {
+      "name": "sum_all",
+      "params": [
+        {
+          "name": "xs",
+          "type": {
+            "kind": "list",
+            "of": "i32"
+          }
+        }
+      ],
+      "returns": "i64",
+      "fails": [],
+      "async": false
+    },
+    {
+      "name": "evens",
+      "params": [
+        {
+          "name": "xs",
+          "type": {
+            "kind": "list",
+            "of": "i32"
+          }
+        }
+      ],
+      "returns": {
+        "kind": "list",
+        "of": "i32"
+      },
+      "fails": [],
+      "async": false
+    },
+    {
+      "name": "find_name",
+      "params": [
+        {
+          "name": "names",
+          "type": {
+            "kind": "list",
+            "of": "str"
+          }
+        },
+        {
+          "name": "prefix",
+          "type": "str"
+        }
+      ],
+      "returns": {
+        "kind": "option",
+        "of": "str"
+      },
+      "fails": [],
+      "async": false
+    },
+    {
+      "name": "next_color",
+      "params": [
+        {
+          "name": "c",
+          "type": {
+            "kind": "named",
+            "name": "Color"
+          }
+        }
+      ],
+      "returns": {
+        "kind": "named",
+        "name": "Color"
+      },
+      "fails": [],
+      "async": false
+    },
+    {
+      "name": "big_mul",
+      "params": [
+        {
+          "name": "a",
+          "type": "i64"
+        },
+        {
+          "name": "b",
+          "type": "i64"
+        }
+      ],
+      "returns": "i64",
+      "fails": [
+        "Overflow"
       ],
       "async": false
     }

@@ -107,6 +107,232 @@ static void failures_and_messages(void) {
     OK(bhello_rn_error(out, sizeof out) == FAILED); /* the next buffered call dropped it */
 }
 
+/* Packing by hand, as docs/interface-schema.md specifies it. */
+typedef struct { uint8_t *p; size_t n, cap; } Pack;
+
+static void put(Pack *w, const void *bytes, size_t n) {
+    if (w->n + n > w->cap) {
+        w->cap = (w->n + n) * 2;
+        w->p = realloc(w->p, w->cap);
+        if (!w->p) abort();
+    }
+    if (n) memcpy(w->p + w->n, bytes, n);
+    w->n += n;
+}
+static void put_varint(Pack *w, uint64_t x) {
+    uint8_t b;
+    for (; x > 127; x >>= 7) { b = (uint8_t)(x | 128); put(w, &b, 1); }
+    b = (uint8_t)x;
+    put(w, &b, 1);
+}
+static void put_i32(Pack *w, int32_t x) { put_varint(w, x < 0 ? ~((uint64_t)(int64_t)x << 1) : (uint64_t)x << 1); }
+static void put_str(Pack *w, const char *s) { put_varint(w, strlen(s)); put(w, s, strlen(s)); }
+static void put_f64(Pack *w, double x) {
+    uint64_t bits;
+    memcpy(&bits, &x, 8);
+    for (int i = 0; i < 8; i++) { uint8_t b = (uint8_t)(bits >> (8 * i)); put(w, &b, 1); }
+}
+static Pack point(double x, double y, const char *label) {
+    Pack w = {0};
+    put_f64(&w, x); put_f64(&w, y); put_str(&w, label);
+    return w;
+}
+static uint64_t get_varint(const uint8_t **p) {
+    uint64_t x = 0;
+    for (int shift = 0;; shift += 7) {
+        uint8_t b = *(*p)++;
+        x |= (uint64_t)(b & 127) << shift;
+        if (b < 128) return x;
+    }
+}
+static int32_t get_i32(const uint8_t **p) { uint64_t z = get_varint(p); return (int32_t)((z >> 1) ^ (0 - (z & 1))); }
+static int64_t i64_le(const uint8_t *p) {
+    uint64_t x = 0;
+    for (int i = 0; i < 8; i++) x |= (uint64_t)p[i] << (8 * i);
+    int64_t out;
+    memcpy(&out, &x, 8);
+    return out;
+}
+
+static int message_is(const char *want) {
+    uint8_t out[128];
+    uint64_t n = bhello_rn_error(out, sizeof out);
+    int same = n == strlen(want) && memcmp(out, want, n) == 0;
+    if (!same) fprintf(stderr, "message \"%.*s\", wanted \"%s\"\n", n <= sizeof out ? (int)n : 0, (const char *)out, want);
+    return same;
+}
+
+#define BYTES(...) (const uint8_t[]){__VA_ARGS__}, sizeof((const uint8_t[]){__VA_ARGS__})
+/* `call` must answer `size` bytes and write exactly these. */
+#define GIVES(call, ...) \
+    do { \
+        const uint8_t want[] = {__VA_ARGS__}; \
+        memset(out, 0xAA, sizeof out); \
+        OK((call) == sizeof want); \
+        CHECK(memcmp(out, want, sizeof want) == 0); \
+        CHECK(out[sizeof want] == 0xAA); \
+    } while (0)
+
+static void structs(void) {
+    uint8_t out[64];
+    /* {x: 1.0, y: -2.5, label: "hi"} and {x: 3.0, y: 2.5, label: ""}, byte for byte */
+    const uint8_t a[] = {0, 0, 0, 0, 0, 0, 0xF0, 0x3F, 0, 0, 0, 0, 0, 0, 4, 0xC0, 2, 'h', 'i'};
+    const uint8_t b[] = {0, 0, 0, 0, 0, 0, 8, 0x40, 0, 0, 0, 0, 0, 0, 4, 0x40, 0};
+    GIVES(bhello_midpoint(a, sizeof a, b, sizeof b, out, sizeof out),
+          0, 0, 0, 0, 0, 0, 0, 0x40, 0, 0, 0, 0, 0, 0, 0, 0, 3, 'h', 'i', '-');
+
+    Pack made = point(1.0, -2.5, "hi");
+    CHECK(made.n == sizeof a && memcmp(made.p, a, sizeof a) == 0);
+    free(made.p);
+
+    /* A label longer than 127 bytes has a two-byte length, and the result goes through the stash. */
+    char label[301];
+    memset(label, 'q', 300);
+    label[300] = 0;
+    Pack w = point(0, 0, label);
+    CHECK(w.n == 16 + 2 + 300);
+    uint8_t big[16 + 2 + 601];
+    OK(bhello_midpoint(w.p, w.n, w.p, w.n, out, sizeof out) == sizeof big);
+    OK(bhello_rn_read(big, sizeof big) == sizeof big);
+    CHECK(big[16] == 0xD9 && big[17] == 0x04 && big[18] == 'q' && big[18 + 300] == '-' && big[sizeof big - 1] == 'q');
+
+    /* Every truncation fails cleanly; so does one byte too many. */
+    for (size_t n = 0; n < sizeof a; n++) {
+        OK(bhello_midpoint(a, n, b, sizeof b, out, sizeof out) == FAILED);
+        char want[96];
+        uint64_t len = bhello_rn_error((uint8_t *)want, sizeof want - 1);
+        CHECK(len < sizeof want && strncmp(want, "BadArgument: parameter `a` is malformed at byte ", 48) == 0);
+    }
+    uint8_t longer[sizeof b + 1] = {0};
+    memcpy(longer, b, sizeof b);
+    OK(bhello_midpoint(a, sizeof a, longer, sizeof longer, out, sizeof out) == FAILED);
+    CHECK(message_is("BadArgument: parameter `b` is malformed at byte 17 of 18"));
+    free(w.p);
+}
+
+static void lists(void) {
+    uint8_t out[64];
+    OK(bhello_sum_all(BYTES(0), out, sizeof out) == 8); /* [] */
+    CHECK(i64_le(out) == 0);
+    OK(bhello_sum_all(BYTES(3, 2, 1, 0xD8, 4), out, sizeof out) == 8); /* [1, -1, 300] */
+    CHECK(i64_le(out) == 300);
+    /* i32.MIN three times: below what an i32 holds */
+    OK(bhello_sum_all(BYTES(3, 255, 255, 255, 255, 15, 255, 255, 255, 255, 15, 255, 255, 255, 255, 15), out, sizeof out) == 8);
+    CHECK(i64_le(out) == -6442450944);
+    GIVES(bhello_evens(BYTES(0), out, sizeof out), 0);
+    GIVES(bhello_evens(BYTES(1, 2), out, sizeof out), 0);
+    GIVES(bhello_evens(BYTES(5, 2, 4, 7, 0, 0xD8, 4), out, sizeof out), 4, 4, 7, 0, 0xD8, 4); /* [1, 2, -4, 0, 300] */
+}
+
+static void large_lists(void) {
+    enum { N = 1000000 };
+    uint8_t out[16];
+    Pack w = {0};
+    int64_t sum = 0;
+    put_varint(&w, N);
+    for (int32_t i = 0; i < N; i++) {
+        int32_t x = (i % 2 ? 1 : -1) * i * 2000;
+        put_i32(&w, x);
+        sum += x;
+    }
+    OK(bhello_sum_all(w.p, w.n, out, sizeof out) == 8);
+    CHECK(i64_le(out) == sum);
+    OK(bhello_evens(w.p, w.n, out, sizeof out) == w.n); /* all are even: same bytes back, stashed */
+    uint8_t *back = malloc(w.n);
+    if (!back) abort();
+    OK(bhello_rn_read(back, w.n) == w.n);
+    CHECK(memcmp(back, w.p, w.n) == 0);
+    const uint8_t *at = back;
+    CHECK(get_varint(&at) == N);
+    CHECK(get_i32(&at) == 0 && get_i32(&at) == 2000 && get_i32(&at) == -4000);
+    free(back);
+    free(w.p);
+}
+
+static void options_and_enums(void) {
+    uint8_t out[64];
+    Pack names = {0};
+    put_varint(&names, 4);
+    put_str(&names, "Ada"); put_str(&names, ""); put_str(&names, "Zo\xC3\xAB"); put_str(&names, "Zoltan");
+    GIVES(bhello_find_name(names.p, names.n, U8("Zo"), 2, out, sizeof out), 1, 4, 'Z', 'o', 0xC3, 0xAB);
+    GIVES(bhello_find_name(names.p, names.n, U8("x"), 1, out, sizeof out), 0); /* None */
+    GIVES(bhello_find_name(BYTES(0), NULL, 0, out, sizeof out), 0); /* no names at all */
+    GIVES(bhello_find_name(BYTES(1, 0), NULL, 0, out, sizeof out), 1, 0); /* Some("") is not None */
+    /* `prefix` is a plain str, so it stays lossy; text inside a packed value must be UTF-8. */
+    GIVES(bhello_find_name(names.p, names.n, U8("\xFF"), 1, out, sizeof out), 0);
+    OK(bhello_find_name(BYTES(1, 1, 0xFF), NULL, 0, out, sizeof out) == FAILED);
+    CHECK(message_is("BadArgument: parameter `names` is malformed at byte 2 of 3"));
+    free(names.p);
+
+    GIVES(bhello_next_color(BYTES(0), out, sizeof out), 1);
+    GIVES(bhello_next_color(BYTES(1), out, sizeof out), 2);
+    GIVES(bhello_next_color(BYTES(2), out, sizeof out), 0);
+}
+
+static void bad_bytes(void) {
+    uint8_t out[16];
+#define BAD(message, ...) \
+    do { \
+        memset(out, 0xAA, sizeof out); \
+        OK(bhello_sum_all(BYTES(__VA_ARGS__), out, sizeof out) == FAILED); \
+        CHECK(message_is("BadArgument: parameter `xs` is malformed at byte " message)); \
+        CHECK(out[0] == 0xAA); \
+        CHECK(bhello_rn_read(out, sizeof out) == FAILED); \
+    } while (0)
+    OK(bhello_sum_all(NULL, 0, out, sizeof out) == FAILED); /* no bytes is not an empty list */
+    CHECK(message_is("BadArgument: parameter `xs` is malformed at byte 0 of 0"));
+    BAD("2 of 2", 3, 2);                               /* two items short */
+    BAD("2 of 3", 1, 2, 9);                            /* a byte too many */
+    BAD("1 of 1", 255);                                /* a cut-off count */
+    OK(bhello_sum_all(BYTES(255, 255, 255, 255, 255, 255, 255, 255, 255, 1), out, sizeof out) == FAILED); /* 2^64-1 items */
+    OK(bhello_sum_all(BYTES(1, 0x80, 0), out, sizeof out) == FAILED); /* 0 in two bytes */
+    OK(bhello_sum_all(BYTES(1, 0x80, 0x80, 0x80, 0x80, 16), out, sizeof out) == FAILED); /* 2^31 is no i32 */
+    OK(bhello_next_color(BYTES(3), out, sizeof out) == FAILED); /* no such variant */
+    OK(bhello_rn_error(NULL, 0) != FAILED);
+    OK(bhello_next_color(NULL, 0, out, sizeof out) == FAILED);
+    CHECK(message_is("BadArgument: parameter `c` is malformed at byte 0 of 0"));
+    OK(bhello_next_color(BYTES(0), out, sizeof out) == 1);
+    OK(bhello_rn_error(out, sizeof out) == FAILED); /* the next buffered call dropped it */
+
+    /* Random bytes give a result or a message, never a trap. */
+    uint32_t seed = 1;
+    for (int round = 0; round < 20000; round++) {
+        uint8_t noise[24];
+        for (size_t i = 0; i < sizeof noise; i++) {
+            seed = seed * 1664525u + 1013904223u;
+            noise[i] = (uint8_t)(seed >> 24) & (round % 2 ? 0xFF : 0x07);
+        }
+        size_t n = seed >> 8 & 15;
+        uint64_t got[] = {
+            bhello_sum_all(noise, n, out, sizeof out), (uint64_t)bhello_rt_last_trap_code(),
+            bhello_find_name(noise, n, NULL, 0, out, sizeof out), (uint64_t)bhello_rt_last_trap_code(),
+            bhello_midpoint(noise, sizeof noise, noise, n, out, sizeof out), (uint64_t)bhello_rt_last_trap_code(),
+        };
+        CHECK(got[1] == 0 && got[3] == 0 && got[5] == 0);
+        CHECK((got[0] == 8 || got[0] == FAILED) && got[2] != 0 && got[4] != 0);
+    }
+}
+
+static void big_ints(void) {
+    uint8_t out[16];
+    GIVES(bhello_big_mul(-2, 3, out, sizeof out), 0xFA, 255, 255, 255, 255, 255, 255, 255);
+    const int64_t cases[][3] = {
+        {INT64_MAX, 1, INT64_MAX}, {INT64_MIN, 1, INT64_MIN}, {INT64_MAX, -1, -INT64_MAX}, {0, INT64_MIN, 0},
+        {INT64_C(4294967296), INT64_C(-2147483648), INT64_MIN}, {INT64_C(3037000499), INT64_C(3037000499), INT64_C(9223372030926249001)},
+    };
+    for (size_t i = 0; i < sizeof cases / sizeof *cases; i++) {
+        OK(bhello_big_mul(cases[i][0], cases[i][1], out, sizeof out) == 8);
+        CHECK(i64_le(out) == cases[i][2]);
+    }
+    const int64_t over[][2] = {
+        {INT64_MIN, -1}, {-1, INT64_MIN}, {INT64_MAX, 2}, {INT64_MAX, INT64_MAX}, {INT64_C(3037000500), INT64_C(3037000500)},
+    };
+    for (size_t i = 0; i < sizeof over / sizeof *over; i++) {
+        OK(bhello_big_mul(over[i][0], over[i][1], out, sizeof out) == FAILED);
+        CHECK(message_is("Overflow: Overflow {}"));
+    }
+}
+
 /* How glue turns a failure into text. The size is checked before it is used as one. */
 static void message_or_fallback(char *buf, size_t cap) {
     uint64_t n = bhello_rn_error(NULL, 0);
@@ -204,6 +430,12 @@ int main(void) {
     large_results();
     failures_and_messages();
     missing_message();
+    structs();
+    lists();
+    large_lists();
+    options_and_enums();
+    bad_bytes();
+    big_ints();
     traps();
     threads();
     bhello_rt_thread_leave();

@@ -25,7 +25,9 @@ const KEYWORDS = new Set([
   ...words('assert errno linux nil stderr stdin stdout unix'),
   // JavaScript modules.
   ...words(`arguments await debugger eval extends finally function implements import in instanceof
-    interface let null package super typeof var with yield`),
+    interface let null package super typeof undefined var with yield`),
+  // TypeScript words that cannot name a type (`export type as = ...` does not parse).
+  ...words('any as asserts bigint boolean declare infer is keyof never number object readonly satisfies string symbol unique unknown'),
 ])
 
 /**
@@ -37,6 +39,40 @@ const HYBRID_OBJECT_MEMBERS = new Set(
   words(`constructor dispose equals getExternalMemorySize getName getPrototype loadHybridMethods name
     prototype registerHybrids shared toObject toString`),
 )
+
+/**
+ * What the generated TypeScript declares, imports or uses by its own name, so that nothing from the
+ * service or the configuration may have it; Promise is what nitrogen makes async functions of.
+ * The names of `codec.ts` are not here: `index.ts` imports them with a `$`, which no Blood name
+ * contains.
+ */
+const GENERATED_CODE_NAMES = words(`ArrayBuffer BloodError BloodTrap Error HybridObject Int64
+  NitroModules Number Promise UInt64`)
+
+/** Struct and enum names that the generated `index.ts` cannot declare. */
+const TAKEN_TYPE_NAMES = new Set([
+  ...GENERATED_CODE_NAMES,
+  // TypeScript refuses these.
+  ...words('any asserts bigint boolean infer keyof never number object readonly string symbol unique unknown'),
+])
+
+/** Module names that the Nitro spec cannot declare. */
+const TAKEN_MODULE_NAMES = new Set([
+  ...GENERATED_CODE_NAMES,
+  // Its C++ class would be Nitro's own HybridObject.
+  'Object',
+  // Nitrogen takes it for the type of TypeScript, as it does with Promise.
+  'Record',
+])
+
+export function isTakenTypeName(name: string): boolean {
+  return isKeyword(name) || TAKEN_TYPE_NAMES.has(name)
+}
+
+/** Also refuses keywords: the wrapper exports module `Default` as `default`. */
+export function isTakenModuleName(name: string): boolean {
+  return isKeyword(lowerFirst(name)) || TAKEN_MODULE_NAMES.has(name)
+}
 
 export function isKeyword(name: string): boolean {
   return KEYWORDS.has(name)

@@ -1,0 +1,8 @@
+[project]
+name = "craby_hello"
+source_dir = "src"
+
+[android]
+package_name = "rs.craby.crabyhello"
+
+[ios]

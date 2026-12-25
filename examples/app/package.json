@@ -4,9 +4,11 @@
   "main": "index.ts",
   "dependencies": {
     "blood-hello": "file:../hello-module",
+    "cpp-hello": "file:../../bench/cpp-nitro",
     "expo": "~57.0.34",
     "expo-build-properties": "~57.0.24",
     "expo-dev-client": "~57.0.22",
+    "expo-linking": "~57.0.14",
     "expo-status-bar": "~57.0.1",
     "react": "19.2.3",
     "react-native": "0.86.3",

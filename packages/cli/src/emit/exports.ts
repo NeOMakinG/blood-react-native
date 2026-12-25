@@ -1,5 +1,5 @@
 import type { FnModel, Model } from '../model.ts'
-import type { ValueType } from '../interface.ts'
+import { isPacked, type ValueType } from '../interface.ts'
 import { HEADER } from './header.ts'
 
 /**
@@ -24,7 +24,7 @@ function emitFn(model: Model, fn: FnModel): string {
   const params = fn.params.map((p) => `${p.bloodName}: ${bloodType(p.type)}`)
   const args = fn.params.map((p) => p.bloodName)
   const provided = [layer]
-  let returns = fn.returns === 'void' ? '' : ` -> ${fn.returns}`
+  let returns = fn.returns === 'void' ? '' : ` -> ${bloodType(fn.returns)}`
   if (fn.buffered) {
     params.push('mut rn_out: [u8]')
     args.push('mut rn_out')
@@ -46,5 +46,5 @@ function runtimeFn(prefix: string, name: string, stashOp: string): string {
 }
 
 function bloodType(type: ValueType): string {
-  return type === 'str' || type === 'bytes' ? '[u8]' : type
+  return type === 'str' || type === 'bytes' || isPacked(type) ? '[u8]' : type
 }

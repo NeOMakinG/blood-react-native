@@ -23,14 +23,20 @@ extern "C" {
 #endif
 
 extern int32_t bhello_add(int32_t a, int32_t b);
+extern uint64_t bhello_big_mul(int64_t a, int64_t b, uint8_t *rn_out_ptr, size_t rn_out_len);
 extern uint64_t bhello_checked_div(int32_t a, int32_t b, uint8_t *rn_out_ptr, size_t rn_out_len);
+extern uint64_t bhello_evens(const uint8_t *xs_ptr, size_t xs_len, uint8_t *rn_out_ptr, size_t rn_out_len);
+extern uint64_t bhello_find_name(const uint8_t *names_ptr, size_t names_len, const uint8_t *prefix_ptr, size_t prefix_len, uint8_t *rn_out_ptr, size_t rn_out_len);
 extern uint32_t bhello_fnv1a(const uint8_t *data_ptr, size_t data_len);
 extern uint64_t bhello_greet(const uint8_t *name_ptr, size_t name_len, uint8_t *rn_out_ptr, size_t rn_out_len);
 extern bool bhello_is_even(int32_t n);
+extern uint64_t bhello_midpoint(const uint8_t *a_ptr, size_t a_len, const uint8_t *b_ptr, size_t b_len, uint8_t *rn_out_ptr, size_t rn_out_len);
+extern uint64_t bhello_next_color(const uint8_t *c_ptr, size_t c_len, uint8_t *rn_out_ptr, size_t rn_out_len);
 extern int32_t bhello_noop(void);
 extern uint64_t bhello_reverse(const uint8_t *data_ptr, size_t data_len, uint8_t *rn_out_ptr, size_t rn_out_len);
 extern uint64_t bhello_rn_error(uint8_t *rn_out_ptr, size_t rn_out_len);
 extern uint64_t bhello_rn_read(uint8_t *rn_out_ptr, size_t rn_out_len);
+extern uint64_t bhello_sum_all(const uint8_t *xs_ptr, size_t xs_len, uint8_t *rn_out_ptr, size_t rn_out_len);
 
 /* Embedding runtime: a foreign thread registers its exit hook (its arena is adopted
    by its first allocation), and every refused call leaves a zero sentinel plus this

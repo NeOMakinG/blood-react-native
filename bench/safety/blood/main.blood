@@ -1,0 +1,10 @@
+/// Two bugs, written the way an author writes them by accident: nothing checks the index or the sum.
+namespace bugs.main;
+
+@export("bug_byte_at")
+pub fn byte_at(data: [u8], i: u32) -> u8 { data[i.to_u64()] }
+
+@export("bug_add")
+pub fn add(a: i32, b: i32) -> i32 { a + b }
+
+fn main() {}

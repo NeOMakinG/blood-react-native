@@ -1,16 +1,18 @@
 import { posix } from 'node:path'
-import type { ReturnType, ValueType } from '../interface.ts'
+import { isPacked, type PackedType, type PlainType, type ReturnType } from '../interface.ts'
 import type { FnModel, Model } from '../model.ts'
 import { HEADER } from './header.ts'
 
-/** What Blood writes in its C header. `str` and `bytes` cross as pointer and size. */
-const C_TYPES: Record<Exclude<ValueType, 'str' | 'bytes'>, string> = {
+/** What Blood writes in its C header. `str`, `bytes` and packed values cross as pointer and size. */
+const C_TYPES: Record<Exclude<PlainType, 'str' | 'bytes'>, string> = {
   i8: 'int8_t',
   i16: 'int16_t',
   i32: 'int32_t',
+  i64: 'int64_t',
   u8: 'uint8_t',
   u16: 'uint16_t',
   u32: 'uint32_t',
+  u64: 'uint64_t',
   f32: 'float',
   f64: 'double',
   bool: 'bool',
@@ -25,6 +27,9 @@ const bridgeNamespace = (model: Model): string => `blood_bridge_${model.config.p
 
 const cxxNamespace = (model: Model): string =>
   ['margelo', 'nitro', ...model.config.cxxNamespace.split('.')].join('::')
+
+/** The glue passes packed values on as bytes: `codec.ts` writes and reads them. */
+const isBytes = (type: ReturnType): type is 'bytes' | PackedType => type === 'bytes' || isPacked(type)
 
 const className = (model: Model): string => `Hybrid${model.config.moduleName}`
 
@@ -57,7 +62,7 @@ export function emitCppSource(model: Model): string {
     `#include "${posix.relative(posix.dirname(outputs.cppSource), file)}"`
   const blocks = [
     `namespace rn = ::${bridgeNamespace(model)};`,
-    ...(model.functions.some((fn) => fn.returns === 'bytes') ? [ARRAY_BUFFER] : []),
+    ...(model.functions.some((fn) => isBytes(fn.returns)) ? [ARRAY_BUFFER] : []),
     ...model.functions.map((fn) => emitFn(model, fn)),
   ]
   return `${HEADER}${include(outputs.cppHeader)}
@@ -98,13 +103,12 @@ function directBody(fn: FnModel): string {
 function bufferedBody(fn: FnModel): string {
   const args = [...fn.params.map(argument), 'rn_out', 'rn_cap'].join(', ')
   const call = `[&](uint8_t* rn_out, size_t rn_cap) {\n    return ::${fn.symbol}(${args});\n  }`
+  if (isBytes(fn.returns)) return `  return rn_array_buffer(rn::callBytes(${call}));\n`
   switch (fn.returns) {
     case 'void':
       return `  rn::callVoid(${call});\n`
     case 'str':
       return `  return rn::callString(${call});\n`
-    case 'bytes':
-      return `  return rn_array_buffer(rn::callBytes(${call}));\n`
     default:
       return `  return ${toJs(fn.returns, `rn::callScalar<${C_TYPES[fn.returns]}>(${call})`)};\n`
   }
@@ -112,11 +116,13 @@ function bufferedBody(fn: FnModel): string {
 
 /** One parameter as C arguments. Conversions that can throw run before the call. */
 function argument({ jsName, type }: FnModel['params'][number]): string {
+  if (isBytes(type)) return `${jsName}->data(), ${jsName}->size()`
   switch (type) {
     case 'str':
       return `rn::utf8(${jsName}), ${jsName}.size()`
-    case 'bytes':
-      return `${jsName}->data(), ${jsName}->size()`
+    // Nitro refuses a bigint that does not fit.
+    case 'i64':
+    case 'u64':
     case 'bool':
     case 'f64':
       return jsName
@@ -128,20 +134,21 @@ function argument({ jsName, type }: FnModel['params'][number]): string {
 }
 
 function toJs(type: ReturnType, value: string): string {
-  return type === 'bool' || type === 'f64' ? value : `static_cast<double>(${value})`
+  return cxxReturn(type) === 'double' && type !== 'f64' ? `static_cast<double>(${value})` : value
 }
 
-/** The types nitrogen picks for the TypeScript types in `TS_TYPES`. */
+/** The types nitrogen picks for those of the spec, see `nitroType`. */
 function cxxReturn(type: ReturnType): string {
+  if (isBytes(type)) return 'std::shared_ptr<ArrayBuffer>'
   switch (type) {
     case 'void':
       return 'void'
     case 'str':
       return 'std::string'
-    case 'bytes':
-      return 'std::shared_ptr<ArrayBuffer>'
     case 'bool':
-      return 'bool'
+    case 'i64':
+    case 'u64':
+      return C_TYPES[type]
     default:
       return 'double'
   }
@@ -150,7 +157,7 @@ function cxxReturn(type: ReturnType): string {
 function cxxParams(fn: FnModel): string {
   return fn.params
     .map(({ jsName, type }) =>
-      type === 'str' || type === 'bytes' ? `const ${cxxReturn(type)}& ${jsName}` : `${cxxReturn(type)} ${jsName}`,
+      type === 'str' || isBytes(type) ? `const ${cxxReturn(type)}& ${jsName}` : `${cxxReturn(type)} ${jsName}`,
     )
     .join(', ')
 }

@@ -22,6 +22,24 @@ pub fn reverse(data: [u8], mut rn_out: [u8]) -> u64 { provide { blood_hello.Hell
 @export("bhello_checked_div")
 pub fn checked_div(a: i32, b: i32, mut rn_out: [u8]) -> u64 { provide { blood_hello.Hello.Live, rn.Runtime } { blood_hello.Hello.rn_checked_div(a, b, mut rn_out) } }
 
+@export("bhello_midpoint")
+pub fn midpoint(a: [u8], b: [u8], mut rn_out: [u8]) -> u64 { provide { blood_hello.Hello.Live, rn.Runtime } { blood_hello.Hello.rn_midpoint(a, b, mut rn_out) } }
+
+@export("bhello_sum_all")
+pub fn sum_all(xs: [u8], mut rn_out: [u8]) -> u64 { provide { blood_hello.Hello.Live, rn.Runtime } { blood_hello.Hello.rn_sum_all(xs, mut rn_out) } }
+
+@export("bhello_evens")
+pub fn evens(xs: [u8], mut rn_out: [u8]) -> u64 { provide { blood_hello.Hello.Live, rn.Runtime } { blood_hello.Hello.rn_evens(xs, mut rn_out) } }
+
+@export("bhello_find_name")
+pub fn find_name(names: [u8], prefix: [u8], mut rn_out: [u8]) -> u64 { provide { blood_hello.Hello.Live, rn.Runtime } { blood_hello.Hello.rn_find_name(names, prefix, mut rn_out) } }
+
+@export("bhello_next_color")
+pub fn next_color(c: [u8], mut rn_out: [u8]) -> u64 { provide { blood_hello.Hello.Live, rn.Runtime } { blood_hello.Hello.rn_next_color(c, mut rn_out) } }
+
+@export("bhello_big_mul")
+pub fn big_mul(a: i64, b: i64, mut rn_out: [u8]) -> u64 { provide { blood_hello.Hello.Live, rn.Runtime } { blood_hello.Hello.rn_big_mul(a, b, mut rn_out) } }
+
 @export("bhello_rn_read")
 pub fn rn_read(mut rn_out: [u8]) -> u64 { provide { rn.Runtime } { rn.Stash.read_result(mut rn_out) } }
 

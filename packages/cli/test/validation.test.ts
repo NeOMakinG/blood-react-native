@@ -27,6 +27,7 @@ test('config: defaults', () => {
     exports: 'blood/exports.blood',
     spec: 'src/specs/Hello.nitro.ts',
     index: 'src/index.ts',
+    codec: 'src/codec.ts',
     nitroJson: 'nitro.json',
     cppHeader: 'cpp/HybridHello.hpp',
     cppSource: 'cpp/HybridHello.cpp',
@@ -53,10 +54,23 @@ test('config: reserved names', () => {
   refusesConfig({ rtPrefix: 'bhello' }, 'rtPrefix: must differ from prefix')
   refusesConfig({ rtPrefix: 'bhello_' }, 'rtPrefix: expected at most 32 letters')
   refusesConfig({ prefix: 'a'.repeat(30) }, 'rtPrefix: expected at most 32 letters')
-  refusesConfig({ moduleName: 'HybridObject' }, 'moduleName: "HybridObject" is reserved')
-  refusesConfig({ moduleName: 'Default' }, 'moduleName: "Default" is reserved')
   refusesConfig({ headerName: 'include/bhello.h' }, 'headerName: expected a file name like "bhello.h"')
   refusesConfig({ cxxNamespace: 'acme.nitro' }, 'cxxNamespace: "nitro" is reserved')
+})
+
+/** Declared, imported or used by the generated TypeScript. */
+const GENERATED_CODE_NAMES = [
+  'ArrayBuffer', 'BloodError', 'BloodTrap', 'Error', 'HybridObject', 'Int64', 'NitroModules', 'Number', 'Promise', 'UInt64',
+]
+
+test('config: module names that would break the generated code', () => {
+  for (const moduleName of [...GENERATED_CODE_NAMES, 'Object', 'Record', 'Default', 'Undefined']) {
+    refusesConfig({ moduleName }, `moduleName: "${moduleName}" is reserved`)
+  }
+  // The wrapper imports the names of codec.ts with a $.
+  for (const moduleName of ['Reader', 'Writer', 'Pack', 'Unpack']) {
+    assert.equal(parseConfig(helloConfig({ moduleName })).moduleName, moduleName)
+  }
 })
 
 test('config: output paths', () => {
@@ -86,9 +100,12 @@ test('config: outputs must not overwrite the inputs', () => {
 })
 
 test('interface: the hello module', () => {
-  const { functions } = parseInterface(helloInterface())
+  const { functions, types } = parseInterface(helloInterface())
   const buffered = functions.filter(isBuffered).map((f) => f.name)
-  assert.deepEqual(buffered, ['greet', 'reverse', 'checked_div'])
+  assert.deepEqual(buffered, [
+    'greet', 'reverse', 'checked_div', 'midpoint', 'sum_all', 'evens', 'find_name', 'next_color', 'big_mul',
+  ])
+  assert.deepEqual(types.map((t) => [t.name, t.kind]), [['Point', 'struct'], ['Color', 'enum']])
 })
 
 test('interface: a function that returns nothing is buffered only when it can fail', () => {
@@ -97,12 +114,88 @@ test('interface: a function that returns nothing is buffered only when it can fa
   assert.equal(b && isBuffered(b), true)
 })
 
-test('interface: version', () => {
-  refuses(() => parseInterface({ version: 2, functions: 'whatever' }), 'version: expected 1, got 2')
+test('interface: a packed parameter makes a function buffered', () => {
+  const list = { kind: 'list', of: 'i32' }
+  const [a, b] = parseInterface(
+    helloInterface([
+      fn('a', { params: [{ name: 'x', type: 'i64' }], returns: 'u64' }),
+      fn('b', { params: [{ name: 'x', type: list }] }),
+    ]),
+  ).functions
+  assert.equal(a && isBuffered(a), false)
+  assert.equal(b && isBuffered(b), true)
+})
+
+test('interface: versions', () => {
+  refuses(() => parseInterface({ version: 3, functions: 'whatever' }), 'version: expected 1 or 2, got 3')
+  refuses(() => parseInterface({}), 'version: expected 1 or 2, got nothing')
+
+  const v1 = { version: 1, module: 'Hello', service: 'Hello', functions: [fn('f', { returns: 'i32' })] }
+  assert.deepEqual(parseInterface(v1), {
+    module: 'Hello', service: 'Hello', types: [], functions: [fn('f', { returns: 'i32' })].map(({ async: _, ...f }) => f),
+  })
+  refuses(() => parseInterface({ ...v1, types: [] }), 'unknown key "types"')
+  for (const type of ['i64', 'u64', { kind: 'list', of: 'i32' }]) {
+    refuses(
+      () => parseInterface({ ...v1, functions: [fn('f', { returns: type })] }),
+      'function f: returns: unsupported type', '(supported: i8 i16 i32 u8 u16 u32 f32 f64 bool str bytes void)',
+    )
+  }
+  refuses(() => parseInterface({ ...v1, version: 2 }), 'types: ')
+})
+
+test('interface: type expressions', () => {
+  const returns = (type: unknown, ...expected: string[]): void => refusesFns([fn('f', { returns: type })], ...expected)
+  const option = (of: unknown) => ({ kind: 'option', of })
+  const list = (of: unknown) => ({ kind: 'list', of })
+  returns({ kind: 'map', of: 'i32' }, 'function f: returns: unsupported kind "map" (supported: list option named)')
+  returns({ of: 'i32' }, 'unsupported kind nothing')
+  returns(list('void'), 'function f: returns: list item: unsupported type "void"')
+  returns(list('u8'), 'a list of u8 must be "bytes"')
+  returns(list(undefined), 'list item: unsupported type nothing')
+  returns({ ...list('i32'), size: 3 }, 'unknown key "size"')
+  returns(option(option('i32')), 'an option directly in an option is not supported')
+  returns({ kind: 'named', name: 'Nope' }, 'type "Nope" is not in types, or comes after this use')
+  returns({ kind: 'named' }, 'function f: returns: name: missing')
+  assert.doesNotThrow(() => parseInterface(helloInterface([fn('f', { returns: option(list(option('u8'))) })])))
+})
+
+test('interface: types', () => {
+  const field = (name: string, type: unknown) => ({ name, type })
+  const struct = (name: string, ...fields: unknown[]) => ({ name, kind: 'struct', fields })
+  const refusesTypes = (types: unknown, ...expected: string[]): void =>
+    refuses(() => parseInterface({ ...(helloInterface([fn('f')]) as object), types }), ...expected)
+  const x = field('x', 'i32')
+  refusesTypes({}, 'types: expected an array')
+  refusesTypes([struct('A')], 'type A: a struct needs fields')
+  refusesTypes([{ name: 'A', kind: 'enum', variants: [] }], 'type A: an enum needs variants')
+  refusesTypes([{ name: 'A', kind: 'enum', variants: ['X', 'X'] }], 'type A: variants lists the same name twice')
+  refusesTypes([{ name: 'A', kind: 'enum', variants: ["it's"] }], 'type A: variants[0]: expected a variant name')
+  refusesTypes([{ name: 'A', kind: 'enum', fields: [] }], 'unknown key "fields"')
+  refusesTypes([{ name: 'A', kind: 'union', fields: [] }], 'type A: unsupported kind "union" (supported: struct enum)')
+  refusesTypes([struct('A', x), struct('A', x)], 'type A: declared twice')
+  refusesTypes([struct('A', field('get_x', 'i32'), field('getX', 'i32'))], '"get_x" and "getX" both become "getX"')
+  refusesTypes([struct('A', field('x', 'void'))], 'type A: field x: unsupported type "void"')
+  const named = (name: string) => ({ kind: 'named', name })
+  refusesTypes([struct('A', field('b', named('B'))), struct('B', x)], 'type A: field b: type "B" is not in types, or comes after')
+  refusesTypes([struct('A', field('a', { kind: 'option', of: named('A') }))], 'type "A" is not in types, or comes after')
+  for (const name of [...GENERATED_CODE_NAMES, 'string', 'undefined', 'delete', 'keyof']) {
+    const message = `type ${name}: "${name}" already means something else in the generated TypeScript`
+    refusesTypes([struct(name, x)], message)
+    refusesTypes([{ name, kind: 'enum', variants: ['X'] }], message)
+  }
+  // The wrapper imports the names of codec.ts and the Nitro spec with a $.
+  const free = ['Reader', 'Writer', 'pack', 'unpack', 'Hello', 'hello', 'Record']
+  const { types } = parseInterface({ ...(helloInterface([fn('f')]) as object), types: free.map((name) => struct(name, x)) })
+  assert.deepEqual(types.map((type) => type.name), free)
+  // Keywords are fine as keys of an object.
+  assert.doesNotThrow(() =>
+    parseInterface({ ...(helloInterface([fn('f')]) as object), types: [struct('A', field('default', 'i32'))] }),
+  )
 })
 
 test('interface: unknown types and keys', () => {
-  refusesFns([fn('f', { returns: 'i64' })], 'function f: returns: unsupported type "i64" (supported: i8 ')
+  refusesFns([fn('f', { returns: 'i128' })], 'function f: returns: unsupported type "i128" (supported: i8 ')
   refusesFns([fn('f', { params: [{ name: 'a', type: 'void' }] })], 'function f: parameter a: unsupported type "void"')
   refusesFns([fn('f', { params: [{ name: 'a', type: 'toString' }] })], 'unsupported type "toString"')
   refusesFns([fn('f', { doc: '' })], 'unknown key "doc"')

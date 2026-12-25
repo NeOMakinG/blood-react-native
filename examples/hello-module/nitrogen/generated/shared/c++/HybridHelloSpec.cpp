@@ -21,6 +21,12 @@ namespace margelo::nitro::blood {
       prototype.registerHybridMethod("greet", &HybridHelloSpec::greet);
       prototype.registerHybridMethod("reverse", &HybridHelloSpec::reverse);
       prototype.registerHybridMethod("checkedDiv", &HybridHelloSpec::checkedDiv);
+      prototype.registerHybridMethod("midpoint", &HybridHelloSpec::midpoint);
+      prototype.registerHybridMethod("sumAll", &HybridHelloSpec::sumAll);
+      prototype.registerHybridMethod("evens", &HybridHelloSpec::evens);
+      prototype.registerHybridMethod("findName", &HybridHelloSpec::findName);
+      prototype.registerHybridMethod("nextColor", &HybridHelloSpec::nextColor);
+      prototype.registerHybridMethod("bigMul", &HybridHelloSpec::bigMul);
     });
   }
 

@@ -62,6 +62,30 @@ pub fn rn.give_scalar<T: rn.Scalar>(value: T, mut out: [u8]) -> u64 needs { rn.S
     rn.give(bytes[0..rn.Scalar.size(value)], mut out)
 }
 
+/// A struct, enum, list or option result: its `bind.Pack` bytes.
+pub fn rn.give_packed<T: bind.Pack>(value: T, mut out: [u8]) -> u64 needs { rn.Stash } {
+    let bytes = std.buf.new<u8>()
+    bind.Pack.pack(value, mut bytes)
+    rn.give(bytes.view_of(), mut out)
+}
+
+/// The value packed in the argument `name`, or `None` after storing why it is refused. The caller
+/// shares this process, so the message may be of any size; a corrupt one still fails at its first
+/// bad byte, because no list reserves more than 64 KiB ahead of the bytes it has read.
+pub fn rn.unpack<T: bind.Pack>(bytes: [u8], name: str) -> Option<T> needs { rn.Stash } {
+    let r = bind.reader_with_budget(0, std.u64.MAX, 1_048_576)
+    try {
+        let value: T = bind.Pack.unpack(bytes, mut r)?
+        bind.finished(bytes, r)?
+        .Some(value)
+    } catch {
+        std.Malformed { at } => {
+            let _ = rn.give_error("BadArgument", "parameter `$name` is malformed at byte $at of ${bytes.len()}")
+            .None
+        },
+    }
+}
+
 /// Stores `"<error type>: <its Show text>"` and answers `rn.FAILED`, also when storing fails.
 pub fn rn.give_error(name: str, text: str) -> u64 needs { rn.Stash } {
     let _ = rn.Stash.put_error("$name: $text")
@@ -79,6 +103,8 @@ impl rn.Scalar for i32 { fn bits(x: Self) -> u64 { x.to_u64() } fn size(_x: Self
 impl rn.Scalar for u8 { fn bits(x: Self) -> u64 { x.to_u64() } fn size(_x: Self) -> u64 { 1 } }
 impl rn.Scalar for u16 { fn bits(x: Self) -> u64 { x.to_u64() } fn size(_x: Self) -> u64 { 2 } }
 impl rn.Scalar for u32 { fn bits(x: Self) -> u64 { x.to_u64() } fn size(_x: Self) -> u64 { 4 } }
+impl rn.Scalar for i64 { fn bits(x: Self) -> u64 { x.to_u64() } fn size(_x: Self) -> u64 { 8 } }
+impl rn.Scalar for u64 { fn bits(x: Self) -> u64 { x } fn size(_x: Self) -> u64 { 8 } }
 impl rn.Scalar for f32 { fn bits(x: Self) -> u64 { std.f32.to_bits(x).to_u64() } fn size(_x: Self) -> u64 { 4 } }
 impl rn.Scalar for f64 { fn bits(x: Self) -> u64 { std.f64.to_bits(x) } fn size(_x: Self) -> u64 { 8 } }
 impl rn.Scalar for bool { fn bits(x: Self) -> u64 { if x { 1 } else { 0 } } fn size(_x: Self) -> u64 { 1 } }

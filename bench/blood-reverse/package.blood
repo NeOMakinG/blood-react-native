@@ -1,0 +1,5 @@
+Package {
+    name: "reverse_bench",
+    entry: "reverse_bench.main",
+    ffi: Ffi { symbols: ["rev_*"] },
+}

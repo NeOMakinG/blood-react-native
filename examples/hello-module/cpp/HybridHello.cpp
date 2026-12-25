@@ -59,4 +59,40 @@ double HybridHello::checkedDiv(double a, double b) {
   }));
 }
 
+std::shared_ptr<ArrayBuffer> HybridHello::midpoint(const std::shared_ptr<ArrayBuffer>& a, const std::shared_ptr<ArrayBuffer>& b) {
+  return rn_array_buffer(rn::callBytes([&](uint8_t* rn_out, size_t rn_cap) {
+    return ::bhello_midpoint(a->data(), a->size(), b->data(), b->size(), rn_out, rn_cap);
+  }));
+}
+
+int64_t HybridHello::sumAll(const std::shared_ptr<ArrayBuffer>& xs) {
+  return rn::callScalar<int64_t>([&](uint8_t* rn_out, size_t rn_cap) {
+    return ::bhello_sum_all(xs->data(), xs->size(), rn_out, rn_cap);
+  });
+}
+
+std::shared_ptr<ArrayBuffer> HybridHello::evens(const std::shared_ptr<ArrayBuffer>& xs) {
+  return rn_array_buffer(rn::callBytes([&](uint8_t* rn_out, size_t rn_cap) {
+    return ::bhello_evens(xs->data(), xs->size(), rn_out, rn_cap);
+  }));
+}
+
+std::shared_ptr<ArrayBuffer> HybridHello::findName(const std::shared_ptr<ArrayBuffer>& names, const std::string& prefix) {
+  return rn_array_buffer(rn::callBytes([&](uint8_t* rn_out, size_t rn_cap) {
+    return ::bhello_find_name(names->data(), names->size(), rn::utf8(prefix), prefix.size(), rn_out, rn_cap);
+  }));
+}
+
+std::shared_ptr<ArrayBuffer> HybridHello::nextColor(const std::shared_ptr<ArrayBuffer>& c) {
+  return rn_array_buffer(rn::callBytes([&](uint8_t* rn_out, size_t rn_cap) {
+    return ::bhello_next_color(c->data(), c->size(), rn_out, rn_cap);
+  }));
+}
+
+int64_t HybridHello::bigMul(int64_t a, int64_t b) {
+  return rn::callScalar<int64_t>([&](uint8_t* rn_out, size_t rn_cap) {
+    return ::bhello_big_mul(a, b, rn_out, rn_cap);
+  });
+}
+
 }  // namespace margelo::nitro::blood

@@ -1,0 +1,125 @@
+/// What a trap leaves behind. Each export can trap halfway (`crash`), so state.c can look at the
+/// state afterwards, from the next calls.
+namespace trapstate.main;
+
+/// Traps with a bounds_check when `crash` is true.
+fn maybe_trap(crash: bool) {
+    let one: [u8; 1] = [0u8]
+    let i: u64 = if crash { 1 } else { 0 }
+    let _ = one[i]
+}
+
+// ── Live heap values and defer ─────────────────────────────────────────────────────────────
+
+/// Holds a list of `size` bytes when it traps.
+@export("ts_live_vec")
+pub fn live_vec(size: u64, crash: bool) -> u64 {
+    let v: Vec<u8> = []
+    for i: u64 in 0..size { v.push(i.to_u8()) }
+    maybe_trap(crash)
+    v.len()
+}
+
+/// `log[0]` says whether the body ran, `log[1]` whether the `defer` did.
+@export("ts_defer")
+pub fn deferred(mut log: [u8], crash: bool) {
+    defer log[1] = 1u8
+    log[0] = 1u8
+    maybe_trap(crash)
+}
+
+// ── A service with state ───────────────────────────────────────────────────────────────────
+
+/// Every operation keeps `a == b`.
+struct Pair { a: i64, b: i64 }
+
+service Ledger {
+    /// Adds 1 to both sides. A crash comes between the two.
+    fn bump(crash: bool) -> bool
+    /// `a * 1000 + b`, or -1 when the state is not available.
+    fn look() -> i64
+}
+
+fn show(p: Pair) -> i64 { p.a * 1000 + p.b }
+
+fn free_pair(move m: std.sync.Shared<std.sync.Mutex<Pair>>) { std.sync.Shared.release_mutex<Pair>(move m) }
+
+/// State built by the layer itself, as in the hello module: `provide` makes a new one per call.
+layer Ledger.PerCall: Ledger {
+    let m: std.sync.Shared<std.sync.Mutex<Pair>> = std.sync.Shared.new_mutex<Pair>(Pair { a: 0, b: 0 })
+    defer free_pair(move m)
+    fn bump(crash: bool) -> bool {
+        std.sync.Shared.with_mutex(m) { mut p => p.a += 1; maybe_trap(crash); p.b += 1 }
+        true
+    }
+    fn look() -> i64 { std.sync.Shared.with_mutex(m) { mut p => show(p) } }
+}
+
+/// State in a `std.hot` box that the host holds a handle to.
+layer Ledger.InBox(raw: u64): Ledger {
+    fn bump(crash: bool) -> bool {
+        std.hot.try_with_box_mut<Pair, bool>(raw) { mut p => p.a += 1; maybe_trap(crash); p.b += 1; true } ?? false
+    }
+    fn look() -> i64 { std.hot.try_with_box<Pair, i64>(raw) { p => show(p) } ?? -1 }
+}
+
+@export("ts_percall_bump")
+pub fn percall_bump(crash: bool) -> i64 {
+    provide { Ledger.PerCall } { let _ = Ledger.bump(crash); Ledger.look() }
+}
+
+@export("ts_box_new")
+pub fn box_new() -> u64 { std.hot.box_new_shared<Pair>(Pair { a: 0, b: 0 }) }
+
+@export("ts_box_bump")
+pub fn box_bump(raw: u64, crash: bool) -> bool { provide { Ledger.InBox(raw) } { Ledger.bump(crash) } }
+
+@export("ts_box_look")
+pub fn box_look(raw: u64) -> i64 { provide { Ledger.InBox(raw) } { Ledger.look() } }
+
+/// Puts a new value into a box that a trap left empty.
+@export("ts_box_refill")
+pub fn box_refill(raw: u64) -> bool { std.hot.try_box_put<Pair>(raw, Pair { a: 0, b: 0 }) is .None }
+
+/// State in memory that the host owns: `[a, b]`.
+@export("ts_host_bump")
+pub fn host_bump(mut pair: [i64], crash: bool) {
+    pair[0] += 1
+    maybe_trap(crash)
+    pair[1] += 1
+}
+
+// ── A lock that another thread waits for ───────────────────────────────────────────────────
+
+extern service Posix { fn usleep(us: u32) -> i32 = "usleep"; }
+
+linear struct Lock { m: std.sync.Shared<std.sync.Mutex<Pair>> }
+
+/// 0 when out of handles.
+@export("ts_lock_new")
+pub fn lock_new() -> u64 {
+    let lock = Lock { m: std.sync.Shared.new_mutex<Pair>(Pair { a: 0, b: 0 }) }
+    match std.hot.try_box_new_shared<Lock>(move lock) {
+        .Ok(raw) => raw,
+        .Err(back) => { let Lock { m } = move back; std.sync.Shared.release_mutex<Pair>(move m); 0 },
+    }
+}
+
+/// Adds 1 to both sides under the lock and holds it for `hold_us` before the crash.
+@export("ts_lock_bump")
+pub fn lock_bump(raw: u64, hold_us: u32, crash: bool) -> i64 {
+    let m = std.hot.with_box<Lock, std.sync.Shared<std.sync.Mutex<Pair>>>(raw) { l => std.sync.Shared.share(l.m) }
+    let seen = provide { Posix } {
+        std.sync.Shared.with_mutex(m) { mut p =>
+            p.a += 1
+            let _ = Posix.usleep(hold_us)
+            maybe_trap(crash)
+            p.b += 1
+            show(p)
+        }
+    }
+    std.sync.Shared.release_mutex<Pair>(move m)
+    seen
+}
+
+fn main() {}

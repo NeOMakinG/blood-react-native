@@ -8,15 +8,22 @@ fn def(name: str, path: str, generic_path: str, move type_args: Vec<std.meta.Ty>
 
 // Type indexes in `schema`.
 const UNIT: u64 = 0
-const I64: u64 = 1
-const I32: u64 = 2
-const U8: u64 = 3
-const SLICE_U8: u64 = 4
-const VEC_U8: u64 = 5
-const VEC_I32: u64 = 6
-const GENERIC: u64 = 7
-const SLICE_I32: u64 = 8
-const F16: u64 = 9
+const I32: u64 = 1
+const U8: u64 = 2
+const SLICE_U8: u64 = 3
+const VEC_U8: u64 = 4
+const GENERIC: u64 = 5
+const SLICE_I32: u64 = 6
+const F16: u64 = 7
+const VEC_F16: u64 = 8
+const TUPLE: u64 = 9
+const MAP: u64 = 10
+const OPTION_OPTION: u64 = 11
+const OPTION_I32: u64 = 12
+const BOX_I32: u64 = 13
+const REFINED: u64 = 14
+/// The type `NAMED + n` is the definition `n`.
+const NAMED: u64 = 15
 // Error definition indexes.
 const LINEAR: u64 = 4
 const NOPE_A: u64 = 5
@@ -24,13 +31,37 @@ const NOPE_B: u64 = 6
 const PRIV_FIELD: u64 = 7
 const PRIV_VARIANT: u64 = 8
 const PRIV_VARIANT_FIELD: u64 = 9
+// Definition indexes of values.
+const POINT_A: u64 = 10
+const POINT_B: u64 = 11
+const EMPTY: u64 = 12
+const PAIR: u64 = 13
+const TREE: u64 = 14
+const PORT_FIELD: u64 = 15
+const MAP_FIELD: u64 = 16
+const CLASH: u64 = 17
+const PAYLOAD: u64 = 18
+const HOLLOW: u64 = 19
+const DEFS: u64 = 20
 
-fn field(name: str, private: bool) -> std.meta.Field {
-    std.meta.Field { name: name.clone(), ty: std.meta.Ty { id: I32 }, born: name.clone(), attrs: [], refined: .None, private }
+fn field(name: str, private: bool) -> std.meta.Field { typed(name, I32, private) }
+
+fn typed(name: str, id: u64, private: bool) -> std.meta.Field {
+    std.meta.Field { name: name.clone(), ty: std.meta.Ty { id }, born: name.clone(), attrs: [], refined: .None, private }
+}
+
+fn port() -> std.meta.Refined {
+    std.meta.Refined { base: std.meta.Ty { id: I32 }, name: "Port", rule: "self > 0", holds: std.meta.Def { id: 0 } }
+}
+
+fn app(name: str, move fields: Vec<std.meta.Field>) -> std.meta.DefInfo {
+    def(name, "app.$name", "", [], .Struct { linear: false, fields })
 }
 
 fn schema(move shape: std.meta.DefShape) -> std.meta.Schema {
     let empty: std.meta.DefShape = .Struct { linear: false, fields: [] }
+    let port_field = typed("port", REFINED, false)
+    port_field.refined = .Some(port())
     std.meta.Schema {
         target: std.meta.Def { id: 0 },
         trait_def: std.meta.Def { id: 1 },
@@ -38,7 +69,7 @@ fn schema(move shape: std.meta.DefShape) -> std.meta.Schema {
             def("Svc", "app.Svc", "", [], shape),
             def("Module", "rn.Module", "", [], .Trait { fns: [] }),
             def("Vec<u8>", "std.Vec<u8>", "std.Vec", [std.meta.Ty { id: U8 }], .Other),
-            def("Vec<i32>", "std.Vec<i32>", "std.Vec", [std.meta.Ty { id: I32 }], .Other),
+            def("Vec<f16>", "std.Vec<f16>", "std.Vec", [std.meta.Ty { id: F16 }], .Other),
             def("Handle", "app.Handle", "", [], .Struct { linear: true, fields: [] }),
             def("Nope", "a.Nope", "", [], empty.clone()),
             def("Nope", "b.Nope", "", [], empty),
@@ -50,19 +81,50 @@ fn schema(move shape: std.meta.DefShape) -> std.meta.Schema {
             def("Inner", "app.Inner", "", [], .Enum { linear: false, variants: [
                 std.meta.Variant { name: "At", fields: [field("line", true)], attrs: [] },
             ] }),
+            def("Point", "a.Point", "", [], .Struct { linear: false, fields: [field("x", false)] }),
+            def("Point", "b.Point", "", [], .Struct { linear: false, fields: [field("y", false)] }),
+            app("Empty", []),
+            app("Pair", [field("0", false), field("1", false)]),
+            app("Tree", [field("size", false), typed("left", NAMED + TREE, false)]),
+            app("Server", [port_field]),
+            app("Tags", [typed("by_name", MAP, false)]),
+            app("Clash", [field("max_len", false), field("maxLen", false)]),
+            def("Shape", "app.Shape", "", [], .Enum { linear: false, variants: [
+                std.meta.Variant { name: "Dot", fields: [], attrs: [] },
+                std.meta.Variant { name: "Circle", fields: [field("radius", false)], attrs: [] },
+            ] }),
+            def("Hollow", "app.Hollow", "", [], .Enum { linear: false, variants: [] }),
+            // Generic definitions, named with their arguments at the use.
+            def("Option", "std.Option", "", [], .Other),
+            def("Map", "std.Map", "", [], .Struct { linear: false, fields: [field("keys", true)] }),
+            app("Box", [field("item", false)]),
+            def("Port", "app.Port", "", [], .Refined { refined: port() }),
         ],
-        types: [
-            .Unit, .Scalar { kind: .I64 }, .Scalar { kind: .I32 }, .Scalar { kind: .U8 },
-            .Slice { elem: std.meta.Ty { id: U8 } },
-            .Named { def: std.meta.Def { id: 2 }, args: [] },
-            .Named { def: std.meta.Def { id: 3 }, args: [] },
-            .Param { index: 0 },
-            .Slice { elem: std.meta.Ty { id: I32 } },
-            .Scalar { kind: .F16 },
-        ],
+        types: types(),
         implemented: [],
         uses: [],
     }
+}
+
+fn types() -> Vec<std.meta.TyNode> {
+    let i32_ty = std.meta.Ty { id: I32 }
+    let out: Vec<std.meta.TyNode> = [
+        .Unit, .Scalar { kind: .I32 }, .Scalar { kind: .U8 },
+        .Slice { elem: std.meta.Ty { id: U8 } },
+        .Named { def: std.meta.Def { id: 2 }, args: [] },
+        .Param { index: 0 },
+        .Slice { elem: i32_ty },
+        .Scalar { kind: .F16 },
+        .Named { def: std.meta.Def { id: 3 }, args: [] },
+        .Tuple { items: [i32_ty, i32_ty] },
+        .Named { def: std.meta.Def { id: DEFS + 1 }, args: [i32_ty, i32_ty] },
+        .Named { def: std.meta.Def { id: DEFS }, args: [std.meta.Ty { id: OPTION_I32 }] },
+        .Named { def: std.meta.Def { id: DEFS }, args: [i32_ty] },
+        .Named { def: std.meta.Def { id: DEFS + 2 }, args: [i32_ty] },
+        .Named { def: std.meta.Def { id: DEFS + 3 }, args: [] },
+    ]
+    for id in 0..DEFS { out.push(.Named { def: std.meta.Def { id }, args: [] }) }
+    out
 }
 
 fn op(name: str, param: Option<u64>, convention: std.meta.Convention, returns: u64, fails: Vec<u64>) -> std.meta.Schema {
@@ -100,16 +162,39 @@ fn reason(s: std.meta.Schema) -> str {
     }
 }
 
-const ONLY: str = "supported: i8 i16 i32 u8 u16 u32 f32 f64 bool str, [u8] (parameter), Vec<u8> (return)"
+const ONLY: str = "supported: i8 i16 i32 i64 u8 u16 u32 u64 f32 f64 bool str, [u8] (parameter), Vec<u8> (return), Vec<T>, Option<T>, and structs and fieldless enums that derive bind.Pack"
+
+fn returning(id: u64) -> str { reason(op("f", .None, .Read, id, [])) }
 
 test "types that cannot cross are named" {
-    std.test.assert_eq_str("i64 param", reason(op("f", .Some(I64), .Read, UNIT, [])), "f: parameter `x`: `i64` is not supported yet (planned as JS bigint); use i32, u32 or f64")
-    std.test.assert_eq_str("i64 return", reason(op("f", .None, .Read, I64, [])), "f: return type: `i64` is not supported yet (planned as JS bigint); use i32, u32 or f64")
-    std.test.assert_eq_str("f16", reason(op("f", .None, .Read, F16, [])), "f: return type: `f16` cannot cross to JS ($ONLY)")
-    std.test.assert_eq_str("Vec<i32>", reason(op("f", .None, .Read, VEC_I32, [])), "f: return type: `std.Vec<i32>` cannot cross to JS ($ONLY)")
-    std.test.assert_eq_str("[i32]", reason(op("f", .Some(SLICE_I32), .Read, UNIT, [])), "f: parameter `x`: `[i32]` cannot cross to JS ($ONLY)")
+    std.test.assert_eq_str("f16", returning(F16), "f: return type: `f16` cannot cross to JS ($ONLY)")
+    std.test.assert_eq_str("Vec<f16>", returning(VEC_F16), "f: return type: `f16` cannot cross to JS ($ONLY)")
+    std.test.assert_eq_str("[i32]", reason(op("f", .Some(SLICE_I32), .Read, UNIT, [])), "f: parameter `x`: use `Vec<i32>` instead of `[i32]`")
     std.test.assert_eq_str("unit param", reason(op("f", .Some(UNIT), .Read, UNIT, [])), "f: parameter `x`: `()` cannot cross to JS ($ONLY)")
-    std.test.assert_eq_str("generic", reason(op("f", .Some(GENERIC), .Read, UNIT, [])), "f: parameter `x`: generic operations are not supported")
+    std.test.assert_eq_str("type parameter", reason(op("f", .Some(GENERIC), .Read, UNIT, [])), "f: parameter `x`: generic operations are not supported")
+    std.test.assert_eq_str("tuple", returning(TUPLE), "f: return type: tuples are not supported; declare a struct")
+    std.test.assert_eq_str("Map", returning(MAP), "f: return type: `Map<i32, i32>` cannot cross to JS ($ONLY)")
+    std.test.assert_eq_str("Option<Option<i32>>", returning(OPTION_OPTION), "f: return type: an `Option` directly in an `Option` is not supported: JS has one `undefined`")
+    std.test.assert_eq_str("generic struct", returning(BOX_I32), "f: return type: `Box<i32>` is generic, which is not supported; declare a type without parameters")
+    std.test.assert_eq_str("refined", returning(REFINED), "f: return type: refined type `Port` is not supported; use its base type and check it")
+}
+
+test "structs that cannot cross name the field" {
+    std.test.assert_eq_str("empty", returning(NAMED + EMPTY), "f: return type: struct `Empty` has no fields")
+    std.test.assert_eq_str("unnamed", returning(NAMED + PAIR), "f: return type: `Pair` has unnamed fields; name them")
+    std.test.assert_eq_str("priv", returning(NAMED + PRIV_FIELD), "f: return type: field `Sealed.why` is `priv`; make it public or use another struct")
+    std.test.assert_eq_str("linear", returning(NAMED + LINEAR), "f: return type: `Handle` is linear and cannot be copied to JS")
+    std.test.assert_eq_str("recursive", returning(NAMED + TREE), "f: return type: field `Tree.left`: `Tree` contains itself; recursive types are not supported")
+    std.test.assert_eq_str("refined", returning(NAMED + PORT_FIELD), "f: return type: field `Server.port`: refined type `Port` is not supported; use its base type and check it")
+    std.test.assert_eq_str("nested", returning(NAMED + MAP_FIELD), "f: return type: field `Tags.by_name`: `Map<i32, i32>` cannot cross to JS ($ONLY)")
+    std.test.assert_eq_str("clash", returning(NAMED + CLASH), "f: return type: fields of `Clash` `max_len` and `maxLen` are both `maxLen` in JS; rename one")
+    std.test.assert_eq_str("same name", reason(op("f", .Some(NAMED + POINT_A), .Read, NAMED + POINT_B, [])), "f: return type: `b.Point` and `a.Point` are both `Point` in JS; rename one")
+}
+
+test "enums that cannot cross name the variant" {
+    std.test.assert_eq_str("payload", returning(NAMED + PAYLOAD), "f: return type: variant `Shape.Circle` has fields; only fieldless enums are supported")
+    std.test.assert_eq_str("priv", returning(NAMED + PRIV_VARIANT), "f: return type: variant `Hidden.Shut` is `priv`; make it public or use another enum")
+    std.test.assert_eq_str("no variants", returning(NAMED + HOLLOW), "f: return type: enum `Hollow` has no variants")
 }
 
 test "bytes have one spelling per direction" {

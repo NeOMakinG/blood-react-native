@@ -1,5 +1,5 @@
 import type { Config } from './config.ts'
-import { isBuffered, type Interface, type ReturnType, type ValueType } from './interface.ts'
+import { isBuffered, isPacked, type Interface, type ReturnType, type TypeDef, type ValueType } from './interface.ts'
 import { camelCase, lowerFirst } from './names.ts'
 import { Problems } from './problems.ts'
 
@@ -15,12 +15,27 @@ export interface FnModel {
   fails: string[]
 }
 
+/** A struct or enum of the interface, and which way it crosses, also as part of another type. */
+export interface TypeModel {
+  def: TypeDef
+  /** Part of a parameter: TypeScript has to write it. */
+  written: boolean
+  /** Part of a result: TypeScript has to read it. */
+  read: boolean
+}
+
 /** Everything the emitters need: the interface joined with the configuration. */
 export interface Model {
   config: Config
   /** Name of the exported JS object: `hello` for module `Hello`. */
   objectName: string
+  types: TypeModel[]
   functions: FnModel[]
+}
+
+/** Whether TypeScript packs or unpacks anything, which needs `codec.ts`. */
+export function usesCodec(model: Model): boolean {
+  return model.functions.some((fn) => isPacked(fn.returns) || fn.params.some((p) => isPacked(p.type)))
 }
 
 export function buildModel(config: Config, iface: Interface): Model {
@@ -52,5 +67,23 @@ export function buildModel(config: Config, iface: Interface): Model {
     }
   })
   problems.throwIfAny()
-  return { config, objectName: lowerFirst(config.moduleName), functions }
+  const written = namedIn(iface, iface.functions.flatMap((fn) => fn.params.map((p) => p.type)))
+  const read = namedIn(iface, iface.functions.map((fn) => fn.returns))
+  const types = iface.types.map((def) => ({ def, written: written.has(def.name), read: read.has(def.name) }))
+  return { config, objectName: lowerFirst(config.moduleName), types, functions }
+}
+
+/** The names of the structs and enums in `roots`, also inside other types. */
+function namedIn(iface: Interface, roots: ReturnType[]): Set<string> {
+  const names = new Set<string>()
+  const visit = (type: ReturnType): void => {
+    if (!isPacked(type)) return
+    if (type.kind !== 'named') return visit(type.of)
+    if (names.has(type.name)) return
+    names.add(type.name)
+    const def = iface.types.find((t) => t.name === type.name)
+    if (def?.kind === 'struct') def.fields.forEach((f) => visit(f.type))
+  }
+  roots.forEach(visit)
+  return names
 }

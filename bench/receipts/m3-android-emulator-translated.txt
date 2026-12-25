@@ -1,0 +1,37 @@
+# Android emulator (x86_64 AVD, arm64 app via binary translation): NOT device numbers
+# 2026-12-25, release APK, Hermes, Blood 0.0.22, Nitro 0.37.2; app = examples/app at the commit that adds this file
+Success
+BENCH_RESULT
+android dev=false median of 9 runs [min..max], per call
+-- noop / add on the raw Nitro object (no TS wrapper)
+  Blood raw noop              2458 ns [2446 ns..2483 ns]
+  Blood raw add               2610 ns [2605 ns..2631 ns]
+-- noop
+  JS                            31 ns [31 ns..31 ns]
+  hand-written Nitro C++       534 ns [533 ns..547 ns]
+  Blood (generated)           2880 ns [2873 ns..2903 ns]
+-- add
+  JS                            41 ns [40 ns..41 ns]
+  hand-written Nitro C++       628 ns [626 ns..638 ns]
+  Blood (generated)           3020 ns [3014 ns..3027 ns]
+-- greet("World")
+  JS                           234 ns [232 ns..312 ns]
+  hand-written Nitro C++       911 ns [906 ns..924 ns]
+  Blood (generated)           3994 ns [3977 ns..4043 ns]
+-- reverse 64 B
+  JS                          3676 ns [3648 ns..3775 ns]
+  hand-written Nitro C++      3154 ns [3016 ns..3670 ns]
+  Blood (generated)           7083 ns [6886 ns..8103 ns]
+-- reverse 1 MiB
+  JS                        46.352 ms [46.046 ms..46.851 ms]
+  hand-written Nitro C++     0.634 ms [0.539 ms..0.679 ms]
+  Blood (generated)          0.209 ms [0.182 ms..0.335 ms]
+-- fnv1a 1 MiB
+  JS                       207.347 ms [202.622 ms..208.509 ms]
+  hand-written Nitro C++     1.111 ms [1.109 ms..1.120 ms]
+  Blood (generated)          1.117 ms [1.113 ms..1.163 ms]
+-- checkedDiv(1,0) throws
+  JS                          1212 ns [1097 ns..1467 ns]
+  hand-written Nitro C++     0.184 ms [0.183 ms..0.186 ms]
+  Blood (generated)          0.254 ms [0.252 ms..0.255 ms]
+(sink 1679058227400)

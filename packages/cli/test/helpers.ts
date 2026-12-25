@@ -1,7 +1,8 @@
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { TestContext } from 'node:test'
+import { pathToFileURL } from 'node:url'
 
 export const PACKAGE = join(import.meta.dirname, '..')
 export const FIXTURES = join(import.meta.dirname, 'fixtures')
@@ -31,4 +32,33 @@ export function tempDir(t: TestContext): string {
   const dir = mkdtempSync(join(tmpdir(), 'blood-rn-test-'))
   t.after(() => rmSync(dir, { recursive: true }))
   return dir
+}
+
+/** Imports the generated index.ts and codec.ts in `src`, with `native` as the Nitro object. */
+export async function importWrapper(t: TestContext, src: string, native: object) {
+  const dir = tempDir(t)
+  writeFileSync(join(dir, 'package.json'), '{ "type": "module" }')
+  writeFileSync(
+    join(dir, 'nitro.js'),
+    'export const native = {}\nexport const NitroModules = { createHybridObject: () => native }\n',
+  )
+  // Node wants the extensions that Metro and TypeScript add themselves.
+  const index = readFileSync(join(src, 'index.ts'), 'utf8')
+    .replace("'react-native-nitro-modules'", "'./nitro.js'")
+    .replace("'./codec'", "'./codec.ts'")
+  writeFileSync(join(dir, 'index.ts'), index)
+  writeFileSync(join(dir, 'codec.ts'), readFileSync(join(src, 'codec.ts')))
+  const nitro = await import(pathToFileURL(join(dir, 'nitro.js')).href)
+  Object.assign(nitro.native, native)
+  return import(pathToFileURL(join(dir, 'index.ts')).href)
+}
+
+/** Reproducible, unlike Math.random (mulberry32). */
+export function random(seed: number): (below: number) => number {
+  return (below) => {
+    seed = (seed + 0x6d2b79f5) | 0
+    let x = Math.imul(seed ^ (seed >>> 15), 1 | seed)
+    x = (x + Math.imul(x ^ (x >>> 7), 61 | x)) ^ x
+    return Math.floor((((x ^ (x >>> 14)) >>> 0) / 2 ** 32) * below)
+  }
 }

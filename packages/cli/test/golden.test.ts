@@ -1,12 +1,11 @@
 import assert from 'node:assert/strict'
-import { cpSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { pathToFileURL } from 'node:url'
 import { parseConfig } from '../src/config.ts'
 import { generate } from '../src/generate.ts'
 import { parseInterface } from '../src/interface.ts'
-import { fn, GOLDEN, HELLO_MODULE, helloConfig, helloInterface, tempDir } from './helpers.ts'
+import { fn, GOLDEN, HELLO_MODULE, helloConfig, helloInterface, importWrapper } from './helpers.ts'
 
 const files = (config: unknown, iface: unknown): Map<string, string> =>
   new Map(generate(parseConfig(config), parseInterface(iface)).map((f) => [f.path, f.content]))
@@ -43,29 +42,48 @@ test('functions that return nothing, custom paths and dotted namespaces', () => 
   const glue = out.get('cpp/HybridHello.cpp') ?? ''
   assert.ok(glue.includes('namespace margelo::nitro::acme::hello {'))
   assert.ok(!glue.includes('ArrayBuffer'))
+  assert.ok(!out.has('src/codec.ts') && !index.includes('codec'), 'nothing is packed')
+})
+
+test('64-bit integers, nested types, and types that cross only one way', () => {
+  const named = (name: string) => ({ kind: 'named', name })
+  const list = (of: unknown) => ({ kind: 'list', of })
+  const types = [
+    { name: 'Level', kind: 'enum', variants: ['low', 'High'] },
+    { name: 'In', kind: 'struct', fields: [{ name: 'my_level', type: { kind: 'option', of: named('Level') } }] },
+    { name: 'Out', kind: 'struct', fields: [{ name: 'data', type: 'bytes' }] },
+  ]
+  const functions = [
+    fn('size', { returns: 'u64' }),
+    fn('swap', { params: [{ name: 'ins', type: list(named('In')) }], returns: list({ kind: 'option', of: named('Out') }) }),
+  ]
+  const out = files(
+    helloConfig({ outputs: { codec: 'src/blood/packed.ts' } }), { ...(helloInterface(functions) as object), types },
+  )
+  assert.ok(out.has('src/blood/packed.ts'))
+  const spec = out.get('src/specs/Hello.nitro.ts') ?? ''
+  assert.ok(spec.includes("import type { HybridObject, UInt64 } from 'react-native-nitro-modules'"))
+  assert.ok(spec.includes('  size(): UInt64\n  swap(ins: ArrayBuffer): ArrayBuffer\n'))
+  const index = out.get('src/index.ts') ?? ''
+  assert.ok(index.includes("from './blood/packed'"))
+  assert.ok(index.includes("export type Level = 'low' | 'High'\n"))
+  assert.ok(index.includes('export interface In {\n  myLevel: Level | undefined\n}\n'))
+  assert.ok(index.includes('  size(): bigint {'))
+  assert.ok(index.includes('  swap(ins: In[]): (Out | undefined)[] {'))
+  assert.ok(index.includes('function $writeIn(') && !index.includes('function $readIn('))
+  assert.ok(index.includes('function $readOut(') && !index.includes('function $writeOut('))
+  const glue = out.get('cpp/HybridHello.cpp') ?? ''
+  assert.ok(glue.includes('uint64_t HybridHello::size() {\n  const auto rn_result = ::bhello_size();\n  rn::checkTrap();\n  return rn_result;\n'))
 })
 
 test('the generated index.ts turns glue messages into typed errors', async (t) => {
-  const dir = tempDir(t)
-  cpSync(join(GOLDEN, 'src'), join(dir, 'src'), { recursive: true })
-  writeFileSync(join(dir, 'package.json'), '{ "type": "module" }')
-  // Stands in for Nitro: `add` answers, everything else throws what the test put in `message`.
-  const nitro = join(dir, 'node_modules/react-native-nitro-modules')
-  mkdirSync(nitro, { recursive: true })
-  writeFileSync(join(nitro, 'package.json'), '{ "type": "module", "main": "index.js" }')
-  writeFileSync(
-    join(nitro, 'index.js'),
-    `export const state = { message: '' }
-const fail = () => { throw new Error(state.message) }
-export const NitroModules = {
-  createHybridObject: (name) => ({ name, add: (a, b) => a + b, checkedDiv: fail }),
-}
-`,
-  )
-  const { state } = await import(pathToFileURL(join(nitro, 'index.js')).href)
-  const { hello, BloodError, BloodTrap } = await import(pathToFileURL(join(dir, 'src/index.ts')).href)
+  let glueMessage = ''
+  const { hello, BloodError, BloodTrap } = await importWrapper(t, join(GOLDEN, 'src'), {
+    add: (a: number, b: number) => a + b,
+    checkedDiv: () => { throw new Error(glueMessage) },
+  })
   const thrown = (message: string): Error & { type?: string; code?: number } => {
-    state.message = message
+    glueMessage = message
     try {
       hello.checkedDiv(1, 0)
     } catch (e) {
@@ -90,5 +108,5 @@ export const NitroModules = {
 
   const other = thrown('Hello.checkedDiv(...): a: expected a 32-bit integer, not [blood:X] y')
   assert.equal(other.constructor, Error)
-  assert.equal(other.message, state.message)
+  assert.equal(other.message, glueMessage)
 })

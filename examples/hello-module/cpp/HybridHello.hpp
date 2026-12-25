@@ -16,6 +16,12 @@ class HybridHello : public HybridHelloSpec {
   std::string greet(const std::string& name) override;
   std::shared_ptr<ArrayBuffer> reverse(const std::shared_ptr<ArrayBuffer>& data) override;
   double checkedDiv(double a, double b) override;
+  std::shared_ptr<ArrayBuffer> midpoint(const std::shared_ptr<ArrayBuffer>& a, const std::shared_ptr<ArrayBuffer>& b) override;
+  int64_t sumAll(const std::shared_ptr<ArrayBuffer>& xs) override;
+  std::shared_ptr<ArrayBuffer> evens(const std::shared_ptr<ArrayBuffer>& xs) override;
+  std::shared_ptr<ArrayBuffer> findName(const std::shared_ptr<ArrayBuffer>& names, const std::string& prefix) override;
+  std::shared_ptr<ArrayBuffer> nextColor(const std::shared_ptr<ArrayBuffer>& c) override;
+  int64_t bigMul(int64_t a, int64_t b) override;
 };
 
 }  // namespace margelo::nitro::blood

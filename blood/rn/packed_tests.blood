@@ -1,0 +1,149 @@
+/// The wire format of docs/interface-schema.md, byte by byte. The generated TypeScript codec implements that
+/// text on its own, so a Blood upgrade that changes `bind.Pack` has to fail here.
+namespace rn.packed_tests
+
+@derive(bind.Pack, Eq, Show)
+struct Point { x: f64, y: f64, label: str }
+@derive(bind.Pack, Eq, Show)
+enum Color { Red, Green, Blue }
+@derive(bind.Pack, Eq, Show)
+struct Shape { corners: Vec<Point>, color: Option<Color>, blob: Vec<u8> }
+
+fn hex(bytes: [u8]) -> str {
+    let digits = "0123456789abcdef"
+    let out = std.bytes.Bytes.new()
+    for i in 0..bytes.len() {
+        if i > 0 { out.push_byte(' ') }
+        out.push_byte(std.text.byte(digits, (bytes[i] >> 4).to_u64()))
+        out.push_byte(std.text.byte(digits, (bytes[i] & 15).to_u64()))
+    }
+    out.to_str() ?? "?"
+}
+
+fn message() -> str needs { rn.Stash } {
+    let buf: [u8; 128] = [0u8; 128]
+    let n = rn.Stash.read_error(mut buf[0..128])
+    if n == rn.FAILED { "<none>" } else { std.text.from_utf8_lossy(buf[0..n]) }
+}
+
+/// `value` packs to `want`, and `want` unpacks to the same bytes again.
+fn golden<T: bind.Pack>(value: T, want: str) needs { rn.Stash, std.test.Asserts } {
+    let buf: [u8; 128] = [0u8; 128]
+    let n = rn.give_packed(value, mut buf[0..128])
+    std.test.assert_eq_str("packed", hex(buf[0..n]), want)
+    let back: Option<T> = rn.unpack(buf[0..n], "x")
+    let .Some(value) = back else {
+        std.test.assert_eq_str("unpacked", message(), "")
+        return
+    }
+    let m = rn.give_packed(value, mut buf[0..128])
+    std.test.assert_eq_str("packed again", hex(buf[0..m]), want)
+}
+
+test "scalars" {
+    provide { rn.Runtime } {
+        golden(true, "01")
+        golden(200u8, "c8")
+        golden(0u32, "00")
+        golden(127u32, "7f")
+        golden(128u32, "80 01")
+        golden(300u16, "ac 02")
+        golden(std.u32.MAX, "ff ff ff ff 0f")
+        golden(std.u64.MAX, "ff ff ff ff ff ff ff ff ff 01")
+        golden(0i32, "00")
+        golden(-1i32, "01")
+        golden(1i32, "02")
+        golden(-1i8, "01")
+        golden(64i16, "80 01")
+        golden(std.i32.MIN, "ff ff ff ff 0f")
+        golden(std.i32.MAX, "fe ff ff ff 0f")
+        golden(std.i64.MIN, "ff ff ff ff ff ff ff ff ff 01")
+        golden(std.i64.MAX, "fe ff ff ff ff ff ff ff ff 01")
+        golden(1.0f32, "00 00 80 3f")
+        golden(-2.5f64, "00 00 00 00 00 00 04 c0")
+    }
+}
+
+test "text, bytes, lists and options" {
+    provide { rn.Runtime } {
+        golden("", "00")
+        golden("Zoë", "04 5a 6f c3 ab")
+        let blob: Vec<u8> = [0u8, 255u8]
+        golden(blob, "02 00 ff")
+        let none: Vec<i32> = []
+        golden(none, "00")
+        let xs: Vec<i32> = [1, -1, 300]
+        golden(xs, "03 02 01 d8 04")
+        let names: Vec<str> = ["a", ""]
+        golden(names, "02 01 61 00")
+        let missing: Option<str> = .None
+        golden(missing, "00")
+        let empty: Option<str> = .Some("")
+        golden(empty, "01 00")
+        let word: Option<str> = .Some("hi")
+        golden(word, "01 02 68 69")
+    }
+}
+
+test "enums and structs" {
+    provide { rn.Runtime } {
+        golden(Color.Red, "00")
+        golden(Color.Blue, "02")
+        let p = Point { x: 1.0, y: -2.5, label: "hi" }
+        golden(p, "00 00 00 00 00 00 f0 3f 00 00 00 00 00 00 04 c0 02 68 69")
+        golden(Shape { corners: [Point { x: 0.0, y: 0.0, label: "" }], color: .Some(Color.Green), blob: [7u8] },
+            "01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 01 01 01 07")
+    }
+}
+
+fn refused<T: bind.Pack>(_shape: Option<T>, bytes: [u8]) -> str needs { rn.Stash } {
+    rn.Stash.reset()
+    let value: Option<T> = rn.unpack(bytes, "x")
+    if value is .Some(_) { "accepted" } else { message() }
+}
+
+fn at(offset: u64, size: u64) -> str { "BadArgument: parameter `x` is malformed at byte $offset of $size" }
+
+test "bytes that no packer writes are refused where they go wrong" {
+    let text: Option<str> = .None
+    let small: Option<u8> = .None
+    let half: Option<u16> = .None
+    let ints: Option<Vec<i32>> = .None
+    let blob: Option<Vec<u8>> = .None
+    let flag: Option<bool> = .None
+    let color: Option<Color> = .None
+    let word: Option<Option<str>> = .None
+    let point: Option<Point> = .None
+    provide { rn.Runtime } {
+        std.test.assert_eq_str("empty", refused(ints, []), at(0, 0))
+        std.test.assert_eq_str("truncated list", refused(ints, [3u8, 2u8]), at(2, 2))
+        std.test.assert_eq_str("trailing", refused(ints, [1u8, 2u8, 9u8]), at(2, 3))
+        std.test.assert_eq_str("trailing u8", refused(small, [1u8, 2u8]), at(1, 2))
+        std.test.assert_eq_str("too wide", refused(half, [0x80u8, 0x80u8, 4u8]), at(0, 3))
+        std.test.assert_eq_str("overlong varint", refused(half, [0x80u8, 0u8]), at(0, 2))
+        std.test.assert_eq_str("bool", refused(flag, [2u8]), at(0, 1))
+        std.test.assert_eq_str("enum", refused(color, [3u8]), at(0, 1))
+        std.test.assert_eq_str("option tag", refused(word, [2u8]), at(0, 1))
+        std.test.assert_eq_str("option payload", refused(word, [1u8]), at(1, 1))
+        std.test.assert_eq_str("UTF-8", refused(text, [2u8, 97u8, 255u8]), at(2, 3))
+        std.test.assert_eq_str("text length", refused(text, [9u8, 97u8]), at(1, 2))
+        std.test.assert_eq_str("point", refused(point, [0u8; 15]), at(15, 15))
+        // A count of 2^63 must not reserve, loop or overflow.
+        let huge = [0x80u8, 0x80u8, 0x80u8, 0x80u8, 0x80u8, 0x80u8, 0x80u8, 0x80u8, 0x80u8, 1u8]
+        std.test.assert_eq_str("huge list", refused(ints, huge), at(10, 10))
+        std.test.assert_eq_str("huge blob", refused(blob, huge), at(10, 10))
+        std.test.assert_eq_str("huge text", refused(text, huge), at(10, 10))
+    }
+}
+
+test "a list larger than bind's default limit of 16 MiB unpacks" {
+    let n: u64 = 17_000_000
+    let bytes = std.buf.new<u8>()
+    n.pack(mut bytes)
+    for _i in 0..n { bytes.push(2u8) }
+    provide { rn.Runtime } {
+        let xs: Option<Vec<i8>> = rn.unpack(bytes.view_of(), "x")
+        let .Some(xs) = xs else { assert false; return }
+        assert xs.len() == n && xs[n - 1] == 1
+    }
+}

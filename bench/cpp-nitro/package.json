@@ -1,0 +1,53 @@
+{
+  "name": "cpp-hello",
+  "version": "0.0.1",
+  "description": "The functions of blood-hello as a hand-written Nitro C++ module, for comparison",
+  "private": true,
+  "main": "lib/index",
+  "module": "lib/index",
+  "types": "lib/index.d.ts",
+  "react-native": "src/index",
+  "source": "src/index",
+  "files": [
+    "src",
+    "react-native.config.js",
+    "lib",
+    "nitrogen",
+    "android/build.gradle",
+    "android/gradle.properties",
+    "android/fix-prefab.gradle",
+    "android/CMakeLists.txt",
+    "android/src",
+    "cpp",
+    "ios/**/*.h",
+    "ios/**/*.m",
+    "ios/**/*.mm",
+    "ios/**/*.cpp",
+    "ios/**/*.swift",
+    "nitro.json",
+    "*.podspec"
+  ],
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "clean": "rm -rf android/build lib",
+    "specs": "nitrogen && tsc --noEmit false",
+    "test": "tests/run.sh"
+  },
+  "keywords": ["react-native", "nitro"],
+  "author": "blood-react-native",
+  "license": "MIT",
+  "homepage": "https://github.com/NeOMakinG/blood-react-native",
+  "devDependencies": {
+    "@types/react": "~19.3.0",
+    "nitrogen": "0.37.2",
+    "react": "19.2.3",
+    "react-native": "0.86.3",
+    "react-native-nitro-modules": "0.37.2",
+    "typescript": "~6.0.3"
+  },
+  "peerDependencies": {
+    "react": "*",
+    "react-native": "*",
+    "react-native-nitro-modules": "0.37.2"
+  }
+}

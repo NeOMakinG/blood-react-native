@@ -62,6 +62,14 @@ int main() {
   for (bool value : {true, false}) CHECK(types.echoBool(value) == value && types.tryBool(value, false) == value);
   CHECK(thrown([] { types.tryBool(true, true); }) == "[blood:Refused] Refused { reason: bool }");
 
+  for (int64_t value : {INT64_MIN, INT64_MAX, int64_t(-1), int64_t(0)}) {
+    CHECK(types.echoI64(value) == value && types.tryI64(value, false) == value);
+  }
+  for (uint64_t value : {uint64_t(0), UINT64_MAX, uint64_t(1) << 63}) {
+    CHECK(types.echoU64(value) == value && types.tryU64(value, false) == value);
+  }
+  CHECK(thrown([] { types.tryI64(1, true); }) == "[blood:Refused] Refused { reason: i64 }");
+
   types.nothing(1);
   CHECK(thrown([] { types.nothing(2147483647); }).starts_with("[blood-trap:"));
   types.tryNothing(0);

@@ -56,6 +56,12 @@ namespace margelo::nitro::blood {
       virtual std::string greet(const std::string& name) = 0;
       virtual std::shared_ptr<ArrayBuffer> reverse(const std::shared_ptr<ArrayBuffer>& data) = 0;
       virtual double checkedDiv(double a, double b) = 0;
+      virtual std::shared_ptr<ArrayBuffer> midpoint(const std::shared_ptr<ArrayBuffer>& a, const std::shared_ptr<ArrayBuffer>& b) = 0;
+      virtual int64_t sumAll(const std::shared_ptr<ArrayBuffer>& xs) = 0;
+      virtual std::shared_ptr<ArrayBuffer> evens(const std::shared_ptr<ArrayBuffer>& xs) = 0;
+      virtual std::shared_ptr<ArrayBuffer> findName(const std::shared_ptr<ArrayBuffer>& names, const std::string& prefix) = 0;
+      virtual std::shared_ptr<ArrayBuffer> nextColor(const std::shared_ptr<ArrayBuffer>& c) = 0;
+      virtual int64_t bigMul(int64_t a, int64_t b) = 0;
 
     protected:
       // Hybrid Setup

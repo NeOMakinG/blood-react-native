@@ -164,3 +164,159 @@ test "invalid UTF-8 in a str parameter is replaced" {
         std.test.assert_eq_str("greeting", std.text.from_utf8_lossy(buf[0..n]), "hi \u{FFFD}")
     }
 }
+
+@derive(bind.Pack)
+struct Point { x: f64, y: f64, label: str }
+@derive(Copy, Eq, bind.Pack)
+enum Color { Red, Green, Blue }
+/// Uses types declared later and earlier, in lists and options.
+@derive(bind.Pack)
+struct Drawing { title: Option<str>, points: Vec<Point>, fill: Color, data: Vec<u8>, rows: Vec<Vec<i32>> }
+
+@derive(rn.Module)
+service Shapes {
+    fn mirror(d: Drawing) -> Drawing
+    fn total(xs: Vec<i32>, scale: i64) -> i64
+    fn count_up(n: u32) -> Vec<u32>
+    fn first(names: Vec<str>, prefix: str) -> Option<str>
+    fn next(c: Color) -> Color
+    fn pair(a: Vec<i32>, b: Vec<i32>)
+    fn pick(xs: Vec<i32>, at: u32) -> i32 fails { DivByZero, TooBig }
+    fn negate(x: i64) -> i64
+    fn top(x: u64) -> u64
+}
+
+layer Shapes.Live: Shapes {
+    fn mirror(d: Drawing) -> Drawing {
+        Drawing {
+            title: d.title.clone(), fill: d.fill, data: d.data.clone(), rows: d.rows.clone(),
+            points: [Point { x: p.y, y: p.x, label: p.label.clone() } for p in d.points],
+        }
+    }
+    fn total(xs: Vec<i32>, scale: i64) -> i64 {
+        let sum: i64 = 0
+        for x in xs { sum += x.to_i64() }
+        sum * scale
+    }
+    fn count_up(n: u32) -> Vec<u32> { [i for i in 0..n] }
+    fn first(names: Vec<str>, prefix: str) -> Option<str> {
+        for n in names { if n.starts_with(prefix) { return .Some(n.clone()) } }
+        .None
+    }
+    fn next(c: Color) -> Color { match c { .Red => .Green, .Green => .Blue, .Blue => .Red } }
+    fn pair(_a: Vec<i32>, _b: Vec<i32>) {}
+    fn pick(xs: Vec<i32>, at: u32) -> i32 fails { DivByZero, TooBig } {
+        if xs.len() == 0 { fail DivByZero {} }
+        if at.to_u64() >= xs.len() { fail TooBig { limit: 1, why: "index" } }
+        xs[at.to_u64()]
+    }
+    fn negate(x: i64) -> i64 { 0 - x }
+    fn top(x: u64) -> u64 { x }
+}
+
+bundle ShapesEnv = { Shapes.Live, rn.Runtime }
+
+test "interface JSON describes types after the ones they use" {
+    let json = Shapes.rn_interface()
+    assert json.starts_with(r#"{"version":2,"module":"Shapes","service":"Shapes","types":[{"name":"Point","kind":"struct","fields":[{"name":"x","type":"f64"},{"name":"y","type":"f64"},{"name":"label","type":"str"}]},{"name":"Color","kind":"enum","variants":["Red","Green","Blue"]},{"name":"Drawing","kind":"struct","fields":[{"name":"title","type":{"kind":"option","of":"str"}},{"name":"points","type":{"kind":"list","of":{"kind":"named","name":"Point"}}},{"name":"fill","type":{"kind":"named","name":"Color"}},{"name":"data","type":"bytes"},{"name":"rows","type":{"kind":"list","of":{"kind":"list","of":"i32"}}}]}],"functions":["#)
+    assert json.contains(r#"{"name":"mirror","params":[{"name":"d","type":{"kind":"named","name":"Drawing"}}],"returns":{"kind":"named","name":"Drawing"},"fails":[],"async":false}"#)
+    assert json.contains(r#"{"name":"total","params":[{"name":"xs","type":{"kind":"list","of":"i32"}},{"name":"scale","type":"i64"}],"returns":"i64","fails":[],"async":false}"#)
+    assert json.contains(r#""returns":{"kind":"option","of":"str"}"#)
+}
+
+@derive(rn.Module)
+service Wide {
+    fn give() -> u64
+    fn take(x: i64)
+}
+
+test "64-bit integers alone already need version 2" {
+    std.test.assert_eq_str("json", Wide.rn_interface(), r#"{"version":2,"module":"Wide","service":"Wide","types":[],"functions":[{"name":"give","params":[],"returns":"u64","fails":[],"async":false},{"name":"take","params":[{"name":"x","type":"i64"}],"returns":"void","fails":[],"async":false}]}"#)
+}
+
+test "64-bit scalars stay direct" {
+    provide { ShapesEnv } {
+        assert Shapes.rn_negate(std.i64.MAX) == std.i64.MIN + 1
+        assert Shapes.rn_top(std.u64.MAX) == std.u64.MAX
+    }
+}
+
+test "a nested struct crosses both ways" {
+    let points: Vec<Point> = [Point { x: 1.0, y: 2.0, label: "a" }, Point { x: -3.5, y: 0.0, label: "" }]
+    let bytes = std.buf.new<u8>()
+    bind.Pack.pack(Drawing { title: .Some("t"), points, fill: .Blue, data: [7u8, 0u8], rows: [[], [-1]] }, mut bytes)
+    let points: Vec<Point> = [Point { x: 2.0, y: 1.0, label: "a" }, Point { x: 0.0, y: -3.5, label: "" }]
+    let expected = std.buf.new<u8>()
+    bind.Pack.pack(Drawing { title: .Some("t"), points, fill: .Blue, data: [7u8, 0u8], rows: [[], [-1]] }, mut expected)
+    provide { ShapesEnv } {
+        let buf: [u8; 64] = [0u8; 64]
+        let n = Shapes.rn_mirror(bytes.view_of(), mut buf[0..64])
+        assert n == expected.len()
+        for i in 0..n { assert buf[i] == expected[i] }
+    }
+}
+
+test "a packed parameter makes a scalar result buffered" {
+    provide { ShapesEnv } {
+        let buf: [u8; 8] = [0u8; 8]
+        // [1, -1, 300] * -2
+        assert Shapes.rn_total([3u8, 2u8, 1u8, 216u8, 4u8], -2, mut buf[0..8]) == 8
+        assert buf[0] == 168 && buf[1] == 253 && buf[2] == 255 && buf[7] == 255
+        assert Shapes.rn_pair([0u8], [0u8], mut buf[0..0]) == 0
+    }
+}
+
+test "options and enums are packed" {
+    provide { ShapesEnv } {
+        let buf: [u8; 8] = [9u8; 8]
+        // ["ab", "b"]
+        let names = [2u8, 2u8, 97u8, 98u8, 1u8, 98u8]
+        assert Shapes.rn_first(names, [98u8], mut buf[0..8]) == 3
+        assert buf[0] == 1 && buf[1] == 1 && buf[2] == 98
+        assert Shapes.rn_first(names, [120u8], mut buf[0..8]) == 1
+        assert buf[0] == 0
+        assert Shapes.rn_next([2u8], mut buf[0..8]) == 1
+        assert buf[0] == 0
+    }
+}
+
+test "a packed result larger than out is stashed" {
+    provide { ShapesEnv } {
+        let small: [u8; 4] = [0u8; 4]
+        assert Shapes.rn_count_up(5, mut small[0..4]) == 6
+        assert small[0] == 0
+        let big: [u8; 6] = [0u8; 6]
+        assert rn.Stash.read_result(mut big[0..6]) == 6
+        assert big[0] == 5 && big[1] == 0 && big[5] == 4
+    }
+}
+
+test "malformed parameters fail before the operation runs" {
+    provide { ShapesEnv } {
+        let buf: [u8; 8] = [0u8; 8]
+        assert Shapes.rn_next([3u8], mut buf[0..8]) == rn.FAILED
+        assert error_text().starts_with("BadArgument: parameter `c` is malformed at byte ")
+        assert Shapes.rn_total([], 1, mut buf[0..8]) == rn.FAILED
+        std.test.assert_eq_str("empty", error_text(), "BadArgument: parameter `xs` is malformed at byte 0 of 0")
+        assert Shapes.rn_pair([1u8, 2u8, 9u8], [5u8], mut buf[0..8]) == rn.FAILED
+        std.test.assert_eq_str("first of two", error_text(), "BadArgument: parameter `a` is malformed at byte 2 of 3")
+        assert Shapes.rn_pair([0u8], [5u8], mut buf[0..8]) == rn.FAILED
+        std.test.assert_eq_str("second", error_text(), "BadArgument: parameter `b` is malformed at byte 1 of 1")
+        assert Shapes.rn_next([0u8], mut buf[0..8]) == 1
+        std.test.assert_eq_str("cleared", error_text(), "<none>")
+    }
+}
+
+test "packed parameters and `fails` go together" {
+    provide { ShapesEnv } {
+        let buf: [u8; 4] = [0u8; 4]
+        assert Shapes.rn_pick([1u8, 10u8], 0, mut buf[0..4]) == 4
+        assert buf[0] == 5
+        assert Shapes.rn_pick([0u8], 0, mut buf[0..4]) == rn.FAILED
+        std.test.assert_eq_str("own error", error_text(), "DivByZero: DivByZero {}")
+        assert Shapes.rn_pick([1u8, 10u8], 4, mut buf[0..4]) == rn.FAILED
+        std.test.assert_eq_str("other error", error_text(), "TooBig: TooBig { limit: 1, why: index }")
+        assert Shapes.rn_pick([1u8], 0, mut buf[0..4]) == rn.FAILED
+        assert error_text().starts_with("BadArgument: parameter `xs`")
+    }
+}

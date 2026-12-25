@@ -7,8 +7,40 @@ pub struct Refused { reason: str }
 @derive(Show)
 pub enum Broken { Badly, Slightly }
 
+@derive(Eq, bind.Pack)
+pub struct Inner { flag: bool, big: u64, maybe: Option<i64> }
+
+@derive(Copy, Eq, bind.Pack)
+pub enum Level { Low, high, MID_1 }
+
+/// Every type that can be a field.
+@derive(Eq, bind.Pack)
+pub struct Everything {
+    an_i8: i8, an_i16: i16, an_i32: i32, an_i64: i64,
+    a_u8: u8, a_u16: u16, a_u32: u32, a_u64: u64,
+    an_f32: f32, an_f64: f64, a_bool: bool, text: str, data: Vec<u8>,
+    inner: Inner, level: Level,
+    inners: Vec<Inner>, levels: Vec<Level>, names: Vec<Option<str>>, grid: Vec<Vec<i32>>,
+    maybe_list: Option<Vec<u64>>, maybe_inner: Option<Inner>, maybe_data: Option<Vec<u8>>,
+    default: u8,
+}
+
 @derive(rn.Module)
 pub service Types {
+    fn echo_i64(x: i64) -> i64
+    fn try_i64(x: i64, refuse: bool) -> i64 fails { Refused }
+    fn echo_u64(x: u64) -> u64
+    fn try_u64(x: u64, refuse: bool) -> u64 fails { Refused }
+    fn echo_everything(x: Everything) -> Everything
+    fn try_everything(x: Everything, refuse: bool) -> Everything fails { Refused }
+    fn echo_list(xs: Vec<Everything>) -> Vec<Everything>
+    fn echo_option(x: Option<Everything>) -> Option<Everything>
+    fn level_name(level: Level, suffix: str) -> str
+    fn all_true(flags: Vec<bool>, data: [u8], at_least: u64) -> bool
+    fn sum_f32(xs: Vec<f32>) -> f32
+    fn first_data(xs: Vec<Vec<u8>>) -> Vec<u8>
+    fn check_list(xs: Vec<i32>) fails { Refused }
+    fn drop_list(xs: Vec<i32>)
     fn echo_i8(x: i8) -> i8
     fn try_i8(x: i8, refuse: bool) -> i8 fails { Refused }
     fn echo_i16(x: i16) -> i16
@@ -35,6 +67,33 @@ pub service Types {
 }
 
 pub layer Types.Live: Types {
+    fn echo_i64(x: i64) -> i64 { x }
+    fn try_i64(x: i64, refuse: bool) -> i64 fails { Refused } { if refuse { fail Refused { reason: "i64" } }; x }
+    fn echo_u64(x: u64) -> u64 { x }
+    fn try_u64(x: u64, refuse: bool) -> u64 fails { Refused } { if refuse { fail Refused { reason: "u64" } }; x }
+    fn echo_everything(x: Everything) -> Everything { x.clone() }
+    fn try_everything(x: Everything, refuse: bool) -> Everything fails { Refused } {
+        if refuse { fail Refused { reason: x.text.clone() } }
+        x.clone()
+    }
+    fn echo_list(xs: Vec<Everything>) -> Vec<Everything> { xs.clone() }
+    fn echo_option(x: Option<Everything>) -> Option<Everything> { x.clone() }
+    fn level_name(level: Level, suffix: str) -> str {
+        let name = match level { .Low => "low", .high => "high", .MID_1 => "mid" }
+        "$name$suffix"
+    }
+    fn all_true(flags: Vec<bool>, data: [u8], at_least: u64) -> bool {
+        for flag in flags { if !flag { return false } }
+        flags.len() + data.len() >= at_least
+    }
+    fn sum_f32(xs: Vec<f32>) -> f32 {
+        let sum: f32 = 0.0
+        for x in xs { sum += x }
+        sum
+    }
+    fn first_data(xs: Vec<Vec<u8>>) -> Vec<u8> { if xs.len() == 0 { [] } else { xs[0].clone() } }
+    fn check_list(xs: Vec<i32>) fails { Refused } { if xs.len() > 2 { fail Refused { reason: "${xs.len()} items" } } }
+    fn drop_list(xs: Vec<i32>) { let _ = xs.len() }
     fn echo_i8(x: i8) -> i8 { x }
     fn try_i8(x: i8, refuse: bool) -> i8 fails { Refused } { if refuse { fail Refused { reason: "i8" } }; x }
     fn echo_i16(x: i16) -> i16 { x }

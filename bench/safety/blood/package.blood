@@ -1,0 +1,5 @@
+Package {
+    name: "bugs",
+    entry: "bugs.main",
+    ffi: Ffi { symbols: ["bug_*"] },
+}

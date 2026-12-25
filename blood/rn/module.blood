@@ -4,25 +4,39 @@ namespace rn
 
 /// For `service Svc`, emits next to it:
 /// - `Svc.rn_interface() -> str`: the JSON of docs/interface-schema.md.
-/// - `Svc.rn_<op>`, taking `[u8]` for every `str` parameter (invalid UTF-8 becomes U+FFFD):
-///   - direct, when `op` returns a scalar or nothing and cannot fail: same return type.
-///   - buffered, when `op` returns `str`/`Vec<u8>` or has `fails`: an extra trailing
-///     `mut rn_out: [u8]`, answers the result's size or `rn.FAILED`, needs `rn.Stash`.
+/// - `Svc.rn_<op>`, taking `[u8]` for every `str` parameter (invalid UTF-8 becomes U+FFFD) and for
+///   every struct, enum, list and option (their `bind.Pack` bytes):
+///   - direct, when `op` returns a scalar or nothing, has no `fails` and no packed parameter: same
+///     return type.
+///   - buffered otherwise: an extra trailing `mut rn_out: [u8]`, answers the result's size or
+///     `rn.FAILED`, needs `rn.Stash`.
+///
+/// The structs and enums an operation uses must derive `bind.Pack`; they are found through its
+/// signature and need no other mark.
 ///
 /// Error types must implement `Show`: that text is the JS error message. An operation with several
 /// error types needs them free of `priv` fields and variants (see `error_arms`).
 @deriver(
     rn.derive_module,
     outputs: ["fn {T}.rn_interface", "fn {T}.rn_{op}"],
-    uses: [rn.Stash, rn.give, rn.give_scalar, rn.give_error, std.text.from_utf8_lossy, std.text.show],
+    uses: [rn.Stash, rn.give, rn.give_scalar, rn.give_packed, rn.give_error, rn.unpack, std.text.from_utf8_lossy, std.text.show],
 )
 pub trait rn.Module {}
 
 /// How a type crosses the C ABI.
 @derive(Copy, Eq)
-priv enum Wire { Void, Scalar, Str, Bytes }
+priv enum Wire { Void, Scalar, Str, Bytes, Packed }
 
+/// `label` is the type expression of the interface JSON.
 priv struct Param { priv name: str, priv ty: std.meta.Ty, priv wire: Wire, priv label: str }
+
+/// The structs and enums met so far, each after the ones its fields use.
+priv struct Types {
+    priv found: Vec<std.meta.Def>,
+    priv json: Vec<str>,
+    /// Those whose fields are being read: meeting one again is a cycle.
+    priv open: Vec<std.meta.Def>,
+}
 
 priv struct Op {
     priv name: str,
@@ -37,7 +51,7 @@ priv fn refused(op: str, move reason: str) -> std.meta.Refused {
     std.meta.Refused { field: op.clone(), reason }
 }
 
-priv const SUPPORTED: str = "supported: i8 i16 i32 u8 u16 u32 f32 f64 bool str, [u8] (parameter), Vec<u8> (return)"
+priv const SUPPORTED: str = "supported: i8 i16 i32 i64 u8 u16 u32 u64 f32 f64 bool str, [u8] (parameter), Vec<u8> (return), Vec<T>, Option<T>, and structs and fieldless enums that derive bind.Pack"
 
 priv fn scalar_label(kind: std.meta.Scalar) -> str {
     match kind {
@@ -61,6 +75,7 @@ priv fn ty_text(s: std.meta.Schema, ty: std.meta.Ty, depth: u64) -> str {
         .Scalar { kind } => scalar_label(kind),
         .Slice { elem } => "[${ty_text(s, elem, depth + 1)}]",
         .View { elem } => "view ${ty_text(s, elem, depth + 1)}",
+        .Tuple { items } => "(${std.text.join([ty_text(s, t, depth + 1) for t in items], ", ")})",
         .Param { .. } => "a type parameter",
         .Named { def, args } => {
             let info = std.meta.def_info(s, def)
@@ -73,30 +88,102 @@ priv fn ty_text(s: std.meta.Schema, ty: std.meta.Ty, depth: u64) -> str {
     }
 }
 
-/// The schema name and wire form of `ty`, or why it cannot cross.
-priv fn classify(s: std.meta.Schema, op: str, what: str, ty: std.meta.Ty, is_param: bool) -> (Wire, str) fails { std.meta.Refused } {
+/// The JSON type expression and wire form of `ty`, or why it cannot cross.
+priv fn classify(s: std.meta.Schema, mut types: Types, op: str, what: str, ty: std.meta.Ty, is_param: bool) -> (Wire, str) fails { std.meta.Refused } {
     match std.meta.ty_node(s, ty) {
-        .Unit => { if !is_param { return (Wire.Void, "void") } },
-        .Bool => return (Wire.Scalar, "bool"),
-        .Str => return (Wire.Str, "str"),
-        .Scalar { kind } => match kind {
-            .U64 | .I64 => fail refused(op, "$what: `${scalar_label(kind)}` is not supported yet (planned as JS bigint); use i32, u32 or f64"),
-            .F16 => (),
-            _ => return (Wire.Scalar, scalar_label(kind)),
-        },
+        .Unit => { if !is_param { return (Wire.Void, "\"void\"") } },
+        .Str => return (Wire.Str, "\"str\""),
+        .Bool | .Scalar { .. } => return (Wire.Scalar, type_expr(s, mut types, op, what, ty)?),
         .Slice { elem } => if is_u8(s, elem) {
-            if is_param { return (Wire.Bytes, "bytes") }
+            if is_param { return (Wire.Bytes, "\"bytes\"") }
             fail refused(op, "$what: return `Vec<u8>` instead of `[u8]`")
         },
-        .Param { .. } => fail refused(op, "$what: generic operations are not supported"),
-        _ => if std.meta.instance_item(s, ty, "std.Vec") is .Some(elem) {
-            if is_u8(s, elem) {
-                if !is_param { return (Wire.Bytes, "bytes") }
-                fail refused(op, "$what: take `[u8]` instead of `Vec<u8>`")
-            }
+        _ => if std.meta.instance_item(s, ty, "std.Vec") is .Some(elem) && is_u8(s, elem) {
+            if !is_param { return (Wire.Bytes, "\"bytes\"") }
+            fail refused(op, "$what: take `[u8]` instead of `Vec<u8>`")
         },
     }
+    (Wire.Packed, type_expr(s, mut types, op, what, ty)?)
+}
+
+/// The JSON type expression of `ty` as part of a packed value. Adds the structs and enums it names
+/// to `types`.
+priv fn type_expr(s: std.meta.Schema, mut types: Types, op: str, what: str, ty: std.meta.Ty) -> str fails { std.meta.Refused } {
+    match std.meta.ty_node(s, ty) {
+        .Bool => return "\"bool\"",
+        .Str => return "\"str\"",
+        .Scalar { kind } => if !(kind is .F16) { return "\"${scalar_label(kind)}\"" },
+        .Param { .. } => fail refused(op, "$what: generic operations are not supported"),
+        .Slice { elem } => {
+            let item = ty_text(s, elem, 0)
+            fail refused(op, "$what: use `Vec<$item>` instead of `[$item]`")
+        },
+        .Tuple { .. } => fail refused(op, "$what: tuples are not supported; declare a struct"),
+        .Named { def, args } => {
+            if std.meta.instance_item(s, ty, "std.Vec") is .Some(elem) {
+                if is_u8(s, elem) { return "\"bytes\"" }
+                return "{\"kind\":\"list\",\"of\":${type_expr(s, mut types, op, what, elem)?}}"
+            }
+            if std.meta.instance_item(s, ty, "std.Option") is .Some(elem) {
+                if std.meta.instance_item(s, elem, "std.Option") is .Some(_) {
+                    fail refused(op, "$what: an `Option` directly in an `Option` is not supported: JS has one `undefined`")
+                }
+                return "{\"kind\":\"option\",\"of\":${type_expr(s, mut types, op, what, elem)?}}"
+            }
+            let info = std.meta.def_info(s, def)
+            let shaped = info.shape is (.Struct { .. } | .Enum { .. } | .Refined { .. })
+            if shaped && !info.path.starts_with("std.") {
+                if args.len() > 0 || info.type_args.len() > 0 {
+                    fail refused(op, "$what: `${ty_text(s, ty, 0)}` is generic, which is not supported; declare a type without parameters")
+                }
+                add_type(s, mut types, op, what, def, info)?
+                return "{\"kind\":\"named\",\"name\":\"${info.name}\"}"
+            }
+        },
+        _ => (),
+    }
     fail refused(op, "$what: `${ty_text(s, ty, 0)}` cannot cross to JS ($SUPPORTED)")
+}
+
+/// Describes the struct or enum `def` in `types`, once.
+priv fn add_type(s: std.meta.Schema, mut types: Types, op: str, what: str, def: std.meta.Def, info: std.meta.DefInfo) fails { std.meta.Refused } {
+    let name = info.name.clone()
+    if types.open.any({ d => d.id == def.id }) { fail refused(op, "$what: `$name` contains itself; recursive types are not supported") }
+    for d in types.found {
+        if d.id == def.id { return }
+        let other = std.meta.def_info(s, d)
+        if other.name == name { fail refused(op, "$what: `${info.path}` and `${other.path}` are both `$name` in JS; rename one") }
+    }
+    let json: str = match info.shape {
+        .Struct { linear, fields } => {
+            if linear { fail refused(op, "$what: `$name` is linear and cannot be copied to JS") }
+            if fields.len() == 0 { fail refused(op, "$what: struct `$name` has no fields") }
+            if std.meta.is_positional(fields.view_of()) { fail refused(op, "$what: `$name` has unnamed fields; name them") }
+            if js_clash([f.name.clone() for f in fields]) is .Some(clash) { fail refused(op, "$what: fields of `$name` $clash") }
+            types.open.push(def)
+            let members: Vec<str> = []
+            for f in fields {
+                let at = "$what: field `$name.${f.name}`"
+                if f.private { fail refused(op, "$at is `priv`; make it public or use another struct") }
+                if f.refined is .Some(r) { fail refused(op, "$at: refined type `${r.name}` is not supported; use its base type and check it") }
+                members.push("{\"name\":\"${f.name}\",\"type\":${type_expr(s, mut types, op, at, f.ty)?}}")
+            }
+            types.open.truncate(types.open.len() - 1)
+            "{\"name\":\"$name\",\"kind\":\"struct\",\"fields\":[${std.text.join(members, ",")}]}"
+        },
+        .Enum { linear, variants } => {
+            if linear { fail refused(op, "$what: `$name` is linear and cannot be copied to JS") }
+            if variants.len() == 0 { fail refused(op, "$what: enum `$name` has no variants") }
+            for v in variants {
+                if v.private { fail refused(op, "$what: variant `$name.${v.name}` is `priv`; make it public or use another enum") }
+                if v.fields.len() > 0 { fail refused(op, "$what: variant `$name.${v.name}` has fields; only fieldless enums are supported") }
+            }
+            "{\"name\":\"$name\",\"kind\":\"enum\",\"variants\":[${std.text.join(["\"${v.name}\"" for v in variants], ",")}]}"
+        },
+        _ => fail refused(op, "$what: refined type `$name` is not supported; use its base type and check it"),
+    }
+    types.found.push(def)
+    types.json.push(json)
 }
 
 /// Whether only the type's own namespace can match and rebuild a value of this shape.
@@ -135,7 +222,7 @@ priv fn js_clash(names: Vec<str>) -> Option<str> {
     .None
 }
 
-priv fn read_op(s: std.meta.Schema, sig: std.meta.FnSig) -> Op fails { std.meta.Refused } {
+priv fn read_op(s: std.meta.Schema, mut types: Types, sig: std.meta.FnSig) -> Op fails { std.meta.Refused } {
     let name = sig.name.clone()
     if name == "interface" { fail refused(name, "the name `interface` is taken by the derived `rn_interface`; rename the operation") }
     if name.starts_with("rn_") { fail refused(name, "names starting with `rn_` are reserved for the bridge; rename the operation") }
@@ -145,11 +232,11 @@ priv fn read_op(s: std.meta.Schema, sig: std.meta.FnSig) -> Op fails { std.meta.
         if p.name.starts_with("rn_") { fail refused(name, "$what: names starting with `rn_` are reserved for the bridge; rename it") }
         if !std.meta.is_read(p.convention) { fail refused(name, "$what: `mut` and `move` parameters are not supported") }
         if p.refined is .Some(r) { fail refused(name, "$what: refined type `${r.name}` is not supported; take its base type and check it") }
-        let (wire, label) = classify(s, name, what, p.ty, true)?
+        let (wire, label) = classify(s, mut types, name, what, p.ty, true)?
         params.push(Param { name: p.name.clone(), ty: p.ty, wire, label })
     }
     if js_clash([p.name.clone() for p in params]) is .Some(clash) { fail refused(name, "parameters $clash") }
-    let (returns, returns_label) = classify(s, name, "return type", sig.return_type, false)?
+    let (returns, returns_label) = classify(s, mut types, name, "return type", sig.return_type, false)?
     let fails: Vec<std.meta.Def> = []
     for e in sig.fails {
         let info = std.meta.def_info(s, e)
@@ -192,15 +279,23 @@ priv fn pascal(name: str) -> str {
     out.to_str() ?? name.clone()
 }
 
-/// Every string here is an identifier, so none needs JSON escaping.
-priv fn interface_json(s: std.meta.Schema, service: str, ops: Vec<Op>) -> str {
+/// Whether version 1 of the schema has this type expression.
+priv fn in_version_1(label: str) -> bool { !label.starts_with("{") && label != "\"i64\"" && label != "\"u64\"" }
+
+/// The lowest schema version that describes the service, so a generator that only reads version 1
+/// keeps working for services that use nothing new. Every string here is an identifier, so none
+/// needs JSON escaping.
+priv fn interface_json(s: std.meta.Schema, service: str, types: Types, ops: Vec<Op>) -> str {
+    let version: u32 = 1
     let fns: Vec<str> = []
     for op in ops {
-        let params = ["{\"name\":\"${p.name}\",\"type\":\"${p.label}\"}" for p in op.params]
+        if !in_version_1(op.returns_label) || op.params.any({ p => !in_version_1(p.label) }) { version = 2 }
+        let params = ["{\"name\":\"${p.name}\",\"type\":${p.label}}" for p in op.params]
         let fails = ["\"${std.meta.def_info(s, e).name}\"" for e in op.fails]
-        fns.push("{\"name\":\"${op.name}\",\"params\":[${std.text.join(params, ",")}],\"returns\":\"${op.returns_label}\",\"fails\":[${std.text.join(fails, ",")}],\"async\":false}")
+        fns.push("{\"name\":\"${op.name}\",\"params\":[${std.text.join(params, ",")}],\"returns\":${op.returns_label},\"fails\":[${std.text.join(fails, ",")}],\"async\":false}")
     }
-    "{\"version\":1,\"module\":\"${pascal(service)}\",\"service\":\"$service\",\"functions\":[${std.text.join(fns, ",")}]}"
+    let described = if version == 1 { "" } else { "\"types\":[${std.text.join(types.json, ",")}]," }
+    "{\"version\":$version,\"module\":\"${pascal(service)}\",\"service\":\"$service\",$described\"functions\":[${std.text.join(fns, ",")}]}"
 }
 
 /// Patterns binding every field of a struct or variant, and the expression that rebuilds it.
@@ -272,26 +367,33 @@ priv fn emit_op(mut b: std.meta.Builder, s: std.meta.Schema, op: Op) -> std.meta
     let bytes_ty = std.meta.push_ty(mut b, .Slice { elem: u8_ty })
     let params: Vec<std.meta.ParamSig> = []
     let args: Vec<std.meta.CallArg> = []
+    let packed: Vec<u64> = []
     for i in 0..op.params.len() {
         let p = op.params[i]
         let value = std.meta.param(mut b, i.to_u32())
-        let is_str = p.wire == .Str
+        let arg = match p.wire {
+            .Str => quote { $from_utf8($value) },
+            .Packed => { packed.push(i); std.meta.local(mut b, std.meta.numbered("rn_arg_", i)) },
+            _ => value,
+        }
         params.push(std.meta.ParamSig {
-            name: p.name.clone(), ty: if is_str { bytes_ty } else { p.ty },
+            name: p.name.clone(), ty: if p.wire == .Str || p.wire == .Packed { bytes_ty } else { p.ty },
             convention: .Read, attrs: [], refined: .None,
         })
-        args.push(std.meta.read_arg(if is_str { quote { $from_utf8($value) } } else { value }))
+        args.push(std.meta.read_arg(arg))
     }
     let call = std.meta.trait_call(mut b, s.target, op.name, args)
     let service_ty = std.meta.named_ty(mut b, s.target)
     let name = "${std.meta.def_info(s, s.target).name}.rn_${op.name}"
-    if op.fails.len() == 0 && (op.returns == .Void || op.returns == .Scalar) {
+    if op.fails.len() == 0 && packed.len() == 0 && (op.returns == .Void || op.returns == .Scalar) {
         return .Fn { name, params, return_type: op.return_type, needs: [service_ty], overflow: .Default, body: call }
     }
 
     let stash = std.meta.declared_use(s, "rn.Stash")?
     let give = std.meta.declared_use(s, "rn.give")?
     let give_scalar = std.meta.declared_use(s, "rn.give_scalar")?
+    let give_packed = std.meta.declared_use(s, "rn.give_packed")?
+    let unpack = std.meta.declared_use(s, "rn.unpack")?
     let out = std.meta.param(mut b, op.params.len().to_u32())
     params.push(std.meta.ParamSig { name: "rn_out", ty: bytes_ty, convention: .Inout, attrs: [], refined: .None })
     let value = if op.fails.len() == 0 { call } else { quote { $call? } }
@@ -299,10 +401,30 @@ priv fn emit_op(mut b: std.meta.Builder, s: std.meta.Schema, op: Op) -> std.meta
         .Void => quote { { $value; 0u64 } },
         .Scalar => quote { $give_scalar($value, mut $out) },
         .Str | .Bytes => quote { $give($value, mut $out) },
+        .Packed => quote { $give_packed($value, mut $out) },
     }
     if op.fails.len() > 0 {
         let arms = error_arms(mut b, s, op)?
         given = std.meta.push_expr(mut b, .Try { body: given, arms, pass_on: false })
+    }
+    let failed = std.meta.u64_lit(mut b, rn.FAILED)
+    // From the last packed parameter outwards, so the first bad one is the one reported.
+    for k in 0..packed.len() {
+        let i = packed[packed.len() - 1 - k]
+        let p = op.params[i]
+        let bytes = std.meta.param(mut b, i.to_u32())
+        let label = std.meta.str_lit(mut b, p.name)
+        let bound = std.meta.bind_pat(mut b, std.meta.numbered("rn_arg_", i))
+        let unpacked = std.meta.push_expr(mut b, .Call {
+            callee: unpack, type_args: [p.ty], has_member: false, member: "",
+            args: [std.meta.read_arg(bytes), std.meta.read_arg(label)],
+        })
+        given = quote {
+            match $unpacked {
+                std.Option.None => $failed,
+                std.Option.Some { value: $bound } => $given,
+            }
+        }
     }
     let reset = std.meta.trait_call(mut b, stash, "reset", [])
     let stash_ty = std.meta.named_ty(mut b, stash)
@@ -319,12 +441,13 @@ priv fn plan(s: std.meta.Schema) -> std.meta.DerivePlan fails { std.meta.Refused
     }
     if mounts.len() != 0 { fail refused(mounts[0].name, "mounted services are not supported; declare the operations here") }
     let ops: Vec<Op> = []
-    for o in sigs { ops.push(read_op(s, o.sig)?) }
+    let types = Types { found: [], json: [], open: [] }
+    for o in sigs { ops.push(read_op(s, mut types, o.sig)?) }
     if js_clash([o.name.clone() for o in ops]) is .Some(clash) { fail refused("", "operations $clash") }
 
     let b = std.meta.builder(s)
     let str_ty = std.meta.push_ty(mut b, .Str)
-    let json = std.meta.str_lit(mut b, interface_json(s, info.name, ops))
+    let json = std.meta.str_lit(mut b, interface_json(s, info.name, types, ops))
     let items: Vec<std.meta.Item> = [
         .Fn { name: "${info.name}.rn_interface", params: [], return_type: str_ty, needs: [], overflow: .Default, body: json },
     ]

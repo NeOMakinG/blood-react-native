@@ -1,0 +1,5 @@
+Package {
+    name: "trapstate",
+    entry: "trapstate.main",
+    ffi: Ffi { symbols: ["ts_*", "usleep"] },
+}

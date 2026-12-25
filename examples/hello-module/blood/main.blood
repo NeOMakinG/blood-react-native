@@ -15,6 +15,16 @@ pub fn fnv1a(data: [u8]) -> u32 {
 @derive(Show)
 pub struct DivByZero {}
 
+@derive(Show)
+pub struct Overflow {}
+
+/// Types that cross to JS derive `bind.Pack`.
+@derive(Eq, bind.Pack)
+pub struct Point { x: f64, y: f64, label: str }
+
+@derive(Copy, Eq, bind.Pack)
+pub enum Color { Red, Green, Blue }
+
 /// What JS sees. exports.blood gives each operation its C symbol.
 @derive(rn.Module)
 pub service Hello {
@@ -25,6 +35,12 @@ pub service Hello {
     fn greet(name: str) -> str
     fn reverse(data: [u8]) -> Vec<u8>
     fn checked_div(a: i32, b: i32) -> i32 fails { DivByZero }
+    fn midpoint(a: Point, b: Point) -> Point
+    fn sum_all(xs: Vec<i32>) -> i64
+    fn evens(xs: Vec<i32>) -> Vec<i32>
+    fn find_name(names: Vec<str>, prefix: str) -> Option<str>
+    fn next_color(c: Color) -> Color
+    fn big_mul(a: i64, b: i64) -> i64 fails { Overflow }
 }
 
 pub layer Hello.Live: Hello {
@@ -34,13 +50,37 @@ pub layer Hello.Live: Hello {
     fn is_even(n: i32) -> bool { n % 2 == 0 }
     fn greet(name: str) -> str { "Hello, $name!" }
     fn reverse(data: [u8]) -> Vec<u8> {
+        let n = data.len()
         let out: Vec<u8> = []
-        for i in 0..data.len() { out.push(data[data.len() - 1 - i]) }
+        let i = n
+        let _ = out.write_spare_u8(n) { w =>
+            w.push_with(n) {
+                i -= 1
+                data[i]
+            }
+        }
         out
     }
     fn checked_div(a: i32, b: i32) -> i32 fails { DivByZero } {
         if b == 0 { fail DivByZero {} }
         a / b
+    }
+    fn midpoint(a: Point, b: Point) -> Point {
+        Point { x: (a.x + b.x) / 2.0, y: (a.y + b.y) / 2.0, label: "${a.label}-${b.label}" }
+    }
+    fn sum_all(xs: Vec<i32>) -> i64 {
+        let sum: i64 = 0
+        for x in xs { sum += x.to_i64() }
+        sum
+    }
+    fn evens(xs: Vec<i32>) -> Vec<i32> { [x for x in xs if x % 2 == 0] }
+    fn find_name(names: Vec<str>, prefix: str) -> Option<str> {
+        for name in names { if name.starts_with(prefix) { return .Some(name.clone()) } }
+        .None
+    }
+    fn next_color(c: Color) -> Color { match c { .Red => .Green, .Green => .Blue, .Blue => .Red } }
+    fn big_mul(a: i64, b: i64) -> i64 fails { Overflow } {
+        a.checked_mul(b) ?? fail Overflow {}
     }
 }
 
@@ -66,5 +106,29 @@ test "the service through its layer" {
         assert Hello.reverse([1u8, 2u8, 3u8]) == [3u8, 2u8, 1u8]
         assert (Hello.checked_div(7, 2) ?? -1) == 3
         assert (Hello.checked_div(7, 0) ?? -1) == -1
+    }
+}
+
+test "structs, enums, lists and options" {
+    provide { Hello.Live } {
+        let mid = Hello.midpoint(Point { x: 0.0, y: 1.0, label: "a" }, Point { x: 3.0, y: -1.0, label: "b" })
+        assert mid == Point { x: 1.5, y: 0.0, label: "a-b" }
+        assert Hello.sum_all([]) == 0
+        assert Hello.sum_all([std.i32.MAX, std.i32.MAX]) == 4294967294
+        assert Hello.evens([1, 2, -4, 7, 0]) == [2, -4, 0]
+        assert (Hello.find_name(["Ada", "Neo", "Nell"], "Ne") ?? "none") == "Neo"
+        assert Hello.find_name(["Ada"], "Ne") is .None
+        assert Hello.next_color(.Red) == .Green && Hello.next_color(.Blue) == .Red
+    }
+}
+
+test "big_mul reports overflow" {
+    provide { Hello.Live } {
+        assert (Hello.big_mul(-3000000000, 3) ?? 0) == -9000000000
+        assert (Hello.big_mul(std.i64.MIN, 1) ?? 0) == std.i64.MIN
+        assert (Hello.big_mul(std.i64.MAX, 2) ?? 7) == 7
+        assert (Hello.big_mul(std.i64.MIN, -1) ?? 7) == 7
+        assert (Hello.big_mul(-1, std.i64.MIN) ?? 7) == 7
+        assert (Hello.big_mul(0, std.i64.MIN) ?? 7) == 0
     }
 }

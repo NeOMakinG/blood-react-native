@@ -7,7 +7,7 @@ import { FIXTURES, GOLDEN, PACKAGE, tempDir } from './helpers.ts'
 
 const CLI = join(PACKAGE, 'dist/cli.js')
 const FILES = [
-  'blood/exports.blood', 'src/specs/Hello.nitro.ts', 'src/index.ts', 'nitro.json',
+  'blood/exports.blood', 'src/specs/Hello.nitro.ts', 'src/index.ts', 'src/codec.ts', 'nitro.json',
   'cpp/HybridHello.hpp', 'cpp/HybridHello.cpp', 'cpp/BloodBridge.hpp',
 ]
 
@@ -114,7 +114,7 @@ test('generate: input errors', (t) => {
   assert.match(run(dir, ['generate']).stderr, /^blood-rn: interface\.json is not valid JSON/)
 
   writeFileSync(join(dir, 'interface.json'), '{ "version": 3 }')
-  assert.match(run(dir, ['generate']).stderr, /^blood-rn: interface\.json is invalid:\n  - version: expected 1, got 3\n$/)
+  assert.match(run(dir, ['generate']).stderr, /^blood-rn: interface\.json is invalid:\n  - version: expected 1 or 2, got 3\n$/)
 })
 
 test('extract: errors, which leave interface.json alone', (t) => {

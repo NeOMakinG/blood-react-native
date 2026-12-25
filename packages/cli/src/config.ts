@@ -1,6 +1,6 @@
 import { realpathSync } from 'node:fs'
 import { basename, posix, resolve } from 'node:path'
-import { isKeyword, lowerFirst } from './names.ts'
+import { isKeyword, isTakenModuleName } from './names.ts'
 import { Problems, show, type JsonObject } from './problems.ts'
 
 /** Where each generated file goes, relative to the directory of `blood-rn.json`. */
@@ -11,6 +11,8 @@ export interface Outputs {
   spec: string
   /** The typed wrapper that apps import. */
   index: string
+  /** What the wrapper packs and unpacks with. Only written if the service uses such types. */
+  codec: string
   nitroJson: string
   /** The C++ class that implements the spec. Nitrogen includes it as `Hybrid<moduleName>.hpp`. */
   cppHeader: string
@@ -49,7 +51,7 @@ const KEYS: readonly (keyof Config)[] = [
   'cxxNamespace', 'androidNamespace', 'iosModuleName', 'outputs',
 ]
 const OUTPUT_KEYS: readonly (keyof Outputs)[] = [
-  'exports', 'spec', 'index', 'nitroJson', 'cppHeader', 'cppSource', 'cppBridge',
+  'exports', 'spec', 'index', 'codec', 'nitroJson', 'cppHeader', 'cppSource', 'cppBridge',
 ]
 
 const PASCAL = /^[A-Z][A-Za-z0-9]*$/
@@ -62,8 +64,6 @@ const DOTTED = /^[A-Za-z_]\w*(\.[A-Za-z_]\w*)*$/
 const PATH = /^[A-Za-z0-9_./@+-]+$/
 const BLOOD_PATH = /^[A-Za-z_]\w*(\.[A-Za-z_]\w*)+$/
 
-/** These would shadow, or be shadowed by, a type the generated code uses. */
-const TAKEN_MODULE_NAMES = ['ArrayBuffer', 'HybridObject', 'Object']
 /** Nitrogen refuses these in names and namespaces. */
 const NITRO_RESERVED = ['core', 'nitro', 'NitroModules']
 
@@ -78,7 +78,7 @@ export function parseConfig(json: unknown, locations = DEFAULT_LOCATIONS): Confi
     problems.string(key, raw[key] ?? fallback, pattern, expected) ?? ''
 
   const moduleName = text('moduleName', PASCAL, 'a PascalCase name like "Hello"')
-  if (TAKEN_MODULE_NAMES.includes(moduleName) || isKeyword(lowerFirst(moduleName))) {
+  if (isTakenModuleName(moduleName)) {
     problems.add('moduleName', `"${moduleName}" is reserved, pick another name`)
   }
 
@@ -128,6 +128,7 @@ function parseOutputs(problems: Problems, value: unknown, bloodDir: string, modu
     exports: output('exports', posix.join(bloodDir, 'exports.blood')),
     spec: output('spec', `src/specs/${moduleName}.nitro.ts`),
     index: output('index', 'src/index.ts'),
+    codec: output('codec', 'src/codec.ts'),
     nitroJson: output('nitroJson', 'nitro.json'),
     cppHeader: output('cppHeader', `cpp/Hybrid${moduleName}.hpp`),
     cppSource: output('cppSource', `cpp/Hybrid${moduleName}.cpp`),

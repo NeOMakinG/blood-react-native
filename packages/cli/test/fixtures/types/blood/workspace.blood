@@ -1,2 +1,0 @@
-/// The test copies blood/rn here.
-Workspace { members: [".", "rn"] }

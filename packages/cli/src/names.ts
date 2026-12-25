@@ -81,3 +81,30 @@ export function isKeyword(name: string): boolean {
 export function isHybridObjectMember(name: string): boolean {
   return HYBRID_OBJECT_MEMBERS.has(name)
 }
+
+/** Java and Kotlin keywords that `KEYWORDS` lacks. The Android namespace is a package of both. */
+const ANDROID_KEYWORDS = new Set(
+  words('_ abstract byte final fun native strictfp synchronized throws transient typealias val when'),
+)
+
+export function isAndroidKeyword(name: string): boolean {
+  return ANDROID_KEYWORDS.has(name)
+}
+
+/** `lib<name>.so` of Android, React Native, Nitro and Expo: an app cannot have a second one. */
+const SYSTEM_LIBRARIES = new Set(
+  words(`android appmodules c dl egl expo expo-modules-core fbjni glesv1_cm glesv2 glesv3 hermes
+    hermestooling hermesvm icu jnigraphics jsi log m mediandk nitromodules opensles react reactnative
+    vulkan yoga z`),
+)
+
+export function isSystemLibrary(name: string): boolean {
+  return SYSTEM_LIBRARIES.has(name.toLowerCase())
+}
+
+/** Targets that CMake or Ninja define themselves. The Android library is a CMake target. */
+const CMAKE_TARGETS = new Set(words('all clean edit_cache help install package rebuild_cache test'))
+
+export function isCmakeTarget(name: string): boolean {
+  return CMAKE_TARGETS.has(name)
+}

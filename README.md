@@ -4,12 +4,11 @@ Call [Blood](https://github.com/anomalyco/blood) code from React Native as a nor
 
 > **Status (pre-alpha).** Works today on the iOS Simulator and an Android emulator: a `blood-rn`
 > **generator** ([packages/cli](packages/cli)) turns a Blood `@derive(rn.Module)` service into a typed
-> Nitro module: numbers, 64-bit ints (`bigint`), booleans, strings, structs, enums, lists, `Option`,
+> Nitro module with its packaging (Gradle, CMake, podspec, Expo config plugin; [docs/packaging.md](docs/packaging.md)): numbers, 64-bit ints (`bigint`), booleans, strings, structs, enums, lists, `Option`,
 > `ArrayBuffer` in and out, typed errors (`BloodError`, `BloodTrap`). Tested in
 > [examples/hello-module](examples/hello-module) with an in-app self-test (run on the simulator and emulator) in the [example app](examples/app).
-> **Planned (not built yet):** generated packaging (xcframework/podspec/Gradle/CMake) and an Expo config
-> plugin (the packaging files are still hand-written), async/Promises, callbacks/events, a markdown example
-> app, and web (wasm). See [docs/known-issues.md](docs/known-issues.md).
+> **Planned (not built yet):** async/Promises, callbacks/events, a markdown example
+> app, and web (wasm). `blood-rn` is not on npm yet. See [docs/known-issues.md](docs/known-issues.md).
 
 ```
 TS/JS -> JSI -> C++ glue (Nitro HybridObject) -> C ABI -> Blood (.a on iOS, .so on Android)
@@ -35,24 +34,42 @@ Needs Node 22, Blood 0.0.22 (`curl -fsSL https://github.com/anomalyco/blood/raw/
 ```sh
 git clone https://github.com/NeOMakinG/blood-react-native && cd blood-react-native
 
-# 1. the generator
-(cd packages/cli && npm ci && npm run build)
-
-# 2. look at the Blood module and generate the Nitro module from it
-cat examples/hello-module/blood/main.blood           # a service annotated with @derive(rn.Module)
-cd examples/hello-module
-node ../../packages/cli/dist/cli.js extract           # runs `blood run`, writes interface.json
-node ../../packages/cli/dist/cli.js generate          # exports.blood, specs, typed index.ts, C++ glue
-npm ci && npm run specs                               # nitrogen
-
-# 3. run it in an Expo development build
-./build-blood.sh android      # or: ./build-blood.sh ios
-cd ../app && npm ci
-npx expo run:android --all-arch    # or: npx expo run:ios
+# the generator, once: puts `blood-rn` on PATH
+(cd packages/cli && npm ci && npm run build && npm link)
 ```
 
-The app shows a self-test of every supported type, the error cases and a trap. See
-[examples/README.md](examples/README.md) for requirements and
+**Your own module**, from nothing to an app:
+
+```sh
+blood-rn init ../my-sensor          # a sample service, and everything around it; builds Android, and iOS on macOS
+                                    # (on a Mac without the Android NDK: --platform ios)
+cd ../my-app                        # an Expo SDK 57 app
+echo "install-links=true" >> .npmrc # npm copies local modules, instead of linking them
+npm install react-native-nitro-modules@0.37.2
+npm install --install-links ../my-sensor     # then add "my-sensor" to the plugins of app.json
+npx expo prebuild                   # only if the app already has android/ or ios/: applies the plugin
+npx expo run:android --all-arch     # or: npx expo run:ios
+```
+
+Edit `my-sensor/blood/main.blood`, then build it and install the new copy. `npm install` alone says "up to date" and keeps
+the old one:
+
+```sh
+(cd ../my-sensor && blood-rn all)
+npm uninstall my-sensor && npm install --install-links ../my-sensor
+```
+
+`main.blood` and `blood-rn.json` are the only files you write; [docs/packaging.md](docs/packaging.md) explains the others.
+
+**The example app**, which shows a self-test of every supported type, the error cases and a trap:
+
+```sh
+cd examples/hello-module && npm ci && blood-rn all    # --platform android or ios for only one
+cd ../app && npm ci
+npx expo run:android --all-arch     # or: npx expo run:ios
+```
+
+See [examples/README.md](examples/README.md) for requirements and
 [packages/cli/README.md](packages/cli/README.md) for the CLI.
 
 ## Numbers
@@ -66,12 +83,13 @@ the comparison with hand-written Nitro C++ and with craby (Rust), lines of code,
 | noop | 11 ns | 73 ns | 91 ns |
 | greet("World") | 58 ns | 126 ns | 196 ns |
 | fnv1a over 1 MiB | 45.4 ms | 1.001 ms | 1.002 ms |
-| reverse 1 MiB | 14.8 ms | 0.316 ms | 0.189 ms |
 
-Heavy byte work matches hand-written C++ (native code beats JS there; `reverse` is faster than the `-Os`-built C++ baseline,
-not necessarily than optimized C++); tiny calls cost about 20-100 ns more than
+Heavy byte work (the hash) matches hand-written C++ (native code beats JS there); tiny calls cost about 20-100 ns more than
 C++ and are slower than plain JS, so batch work. The case for this bridge is generated typed marshaling of Blood
-services, not speed or safety versus Rust. Android call latency on the (translated) emulator is unexplained and unverified.
+services, not speed or safety versus Rust. **craby (Rust) still has the more mature scaffolding and ecosystem**: it is on npm, also creates
+an example app, and builds all four Android ABIs and the Intel simulator. Since milestone M5 `blood-rn` generates the packaging too:
+the example module keeps 11 lines of it, down from 359, where the craby module keeps 172 from its scaffold
+([bench/loc/RESULTS.md](bench/loc/RESULTS.md)). The whole comparison is in [bench/RESULTS.md](bench/RESULTS.md). Android call latency on the (translated) emulator is unexplained and unverified.
 
 Requirements: Blood 0.0.22, Expo SDK 57 (RN 0.86), Nitro 0.37.2, a development build (no Expo Go).
 Blood only targets arm64 on Android.

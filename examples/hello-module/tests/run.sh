@@ -4,6 +4,7 @@
 set -eu
 cd "$(dirname "$0")/.."
 module=$(cd "${1:-.}" && pwd)
+./build-blood.sh sync >/dev/null
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 case $(uname) in Darwin) lib=libbhello.dylib ;; *) lib=libbhello.so ;; esac
 (cd blood && blood build . --emit cdylib --rt-prefix bhello_rt --emit-header "$tmp/bhello.h" -o "$tmp/$lib")

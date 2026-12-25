@@ -99,6 +99,103 @@ test('config: outputs must not overwrite the inputs', () => {
   assert.doesNotThrow(parse('rn.json', 'out'))
 })
 
+test('config: packaging defaults', () => {
+  const config = parseConfig(helloConfig())
+  assert.deepEqual(config.package, {
+    name: 'blood-hello',
+    version: '0.0.1',
+    description: 'The Blood service blood_hello.Hello for React Native',
+    license: 'UNLICENSED',
+    author: undefined,
+    homepage: undefined,
+    private: true,
+  })
+  assert.equal(config.androidMinSdk, 28)
+  assert.equal(config.iosDeploymentTarget, '16.4')
+  assert.deepEqual([config.extraHybrids, config.handWritten], [[], []])
+})
+
+test('config: package', () => {
+  const refusesPackage = (value: unknown, expected: string): void => refusesConfig({ package: value }, expected)
+  refusesPackage([], 'package: expected an object, got []')
+  refusesPackage({ main: 'x' }, 'package: unknown key "main"')
+  for (const name of ['Hello', '../hello', 'a b', '@acme', '@acme/', '.hello', "it's", 'a'.repeat(215)]) {
+    refusesPackage({ name }, 'package.name: expected an npm package name')
+  }
+  refusesPackage({ name: 'react-native' }, 'package.name: the module depends on "react-native" itself')
+  for (const version of ['1.0', 'v1.0.0', '^1.0.0', '1.0.0"', '1.0.0\n']) {
+    refusesPackage({ version }, 'package.version: expected a version like "1.2.3"')
+  }
+  refusesPackage({ version: '0.0.0' }, 'package.version: must be higher than 0.0.0')
+  refusesPackage({ version: 1 }, 'package.version: expected')
+  refusesPackage({ description: 'two\nlines' }, 'package.description: expected one line')
+  refusesPackage({ license: 'MIT"' }, 'package.license: expected an SPDX license')
+  refusesPackage({ author: '' }, 'package.author: expected one line')
+  for (const homepage of ['example.com', 'javascript:x', 'https://a b', 'https://x/"']) {
+    refusesPackage({ homepage }, 'package.homepage: expected an http(s) address')
+  }
+  refusesPackage({ private: 'no' }, 'package.private: expected true or false, got "no"')
+  const { name, version, description } = parseConfig(
+    helloConfig({ package: { name: '@acme/hello', version: '1.2.3-beta.1', description: 'It\'s "Zoë"' } }),
+  ).package
+  assert.deepEqual([name, version, description], ['@acme/hello', '1.2.3-beta.1', 'It\'s "Zoë"'])
+})
+
+test('config: platform versions', () => {
+  for (const androidMinSdk of [27, 28.5, '28', null]) {
+    // null counts as left out.
+    if (androidMinSdk === null) assert.equal(parseConfig(helloConfig({ androidMinSdk })).androidMinSdk, 28)
+    else refusesConfig({ androidMinSdk }, 'androidMinSdk: expected an API level from 28, got')
+  }
+  refusesConfig({ iosDeploymentTarget: '16' }, 'iosDeploymentTarget: expected an iOS version like "16.4"')
+  refusesConfig({ iosDeploymentTarget: '15.1' }, 'iosDeploymentTarget: must be at least 16.4, got "15.1"')
+  assert.equal(parseConfig(helloConfig({ iosDeploymentTarget: '16.10' })).iosDeploymentTarget, '16.10')
+})
+
+test('config: names that Android, CMake or Kotlin take', () => {
+  refusesConfig({ prefix: 'log' }, 'prefix: liblog.so clashes with a library of Android or React Native')
+  refusesConfig({ iosModuleName: 'NitroModules' }, 'iosModuleName: "NitroModules" is reserved')
+  refusesConfig({ iosModuleName: 'Hermes' }, 'iosModuleName: libHermes.so clashes')
+  refusesConfig({ iosModuleName: 'install' }, 'iosModuleName: "install" is reserved by CMake')
+  refusesConfig({ prefix: 'bloodhello' }, 'prefix: must differ from iosModuleName')
+  refusesConfig({ androidNamespace: 'acme.val' }, 'androidNamespace: "val" is reserved')
+  assert.equal(parseConfig(helloConfig({ cxxNamespace: 'acme.val' })).cxxNamespace, 'acme.val')
+})
+
+test('config: a directory is written in one way, and a file is not a directory', () => {
+  const at = (bloodDir: string) => parseConfig(helloConfig({ bloodDir }))
+  for (const dir of ['blood', 'blood/', './blood', './blood//', 'x/../blood/']) assert.deepEqual(at(dir), at('blood'), dir)
+  for (const dir of ['.', './', 'blood/..']) assert.deepEqual([at(dir).bloodDir, at(dir).outputs.exports], ['.', 'exports.blood'], dir)
+  refusesConfig({ outputs: { nitroJson: 'config/' } }, 'outputs.nitroJson: expected a file, got the directory "config/"')
+  refusesConfig({ outputs: { index: './' } }, 'outputs.index: expected a file, got the directory "./"')
+})
+
+test('config: extraHybrids', () => {
+  refusesConfig({ extraHybrids: 'cpp/HybridBench.cpp' }, 'extraHybrids: expected a list of paths')
+  for (const file of ['cpp/Bench.cpp', 'cpp/HybridBench.hpp', 'cpp/Hybrid.cpp']) {
+    refusesConfig({ extraHybrids: [file] }, `extraHybrids: expected a C++ file like "cpp/HybridCamera.cpp", got "${file}"`)
+  }
+  refusesConfig({ extraHybrids: ['../HybridBench.cpp'] }, 'extraHybrids: must stay inside')
+  refusesConfig({ extraHybrids: ['a/HybridBench.cpp', 'b/HybridBench.cpp'] }, 'two hybrid objects named "Bench"')
+  refusesConfig({ extraHybrids: ['bench/HybridHello.cpp'] }, 'two hybrid objects named "Hello"')
+})
+
+test('config: every file has one writer', () => {
+  refusesConfig({ outputs: { index: 'Package.json' } }, 'outputs.index: package.json is another generated file')
+  refusesConfig({ outputs: { cppSource: 'android/src/main/cpp/cpp-adapter.cpp' } }, 'outputs.cppSource: android/src')
+  refusesConfig({ headerName: 'HybridHello.h', outputs: { codec: 'cpp/hybridhello.h' } }, 'headerName: same file as outputs.codec')
+  refusesConfig({ extraHybrids: ['cpp/HybridBench.cpp'], outputs: { codec: 'cpp/HybridBench.hpp' } }, 'extraHybrids: same file')
+  for (const directory of ['lib', 'nitrogen', 'node_modules']) {
+    refusesConfig({ outputs: { index: `${directory}/index.ts` } }, 'outputs.index:', 'is in a directory that other tools write')
+  }
+  refusesConfig({ outputs: { exports: 'blood/.blood-rn/exports.blood' } }, 'outputs.exports:', "is in the directory of the bridge's Blood library")
+  refusesConfig({ handWritten: ['package.json', './package.json'] }, 'handWritten: has the same path twice')
+  refuses(
+    () => parseConfig(helloConfig(), { config: 'package.json', interface: 'interface.json', outDir: '.' }),
+    'package.json would overwrite the input file package.json',
+  )
+})
+
 test('interface: the hello module', () => {
   const { functions, types } = parseInterface(helloInterface())
   const buffered = functions.filter(isBuffered).map((f) => f.name)

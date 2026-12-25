@@ -40,23 +40,16 @@ interface Project {
   includes: string[]
 }
 
-/** Copies the module in `source` and builds it as its author would: extract, generate, nitrogen, blood build. */
+/** Builds the module in `source` from its two hand-written files, and its extra hybrids. */
 function build(t: TestContext, source: string, names: { rtPrefix: string; header: string; include: string }): Project {
   const dir = tempDir(t)
-  for (const file of ['blood-rn.json', 'blood/main.blood', 'blood/package.blood', 'blood/workspace.blood']) {
-    cpSync(join(source, file), join(dir, file))
+  for (const file of ['blood-rn.json', 'blood/main.blood', 'bench']) {
+    if (existsSync(join(source, file))) cpSync(join(source, file), join(dir, file), { recursive: true })
   }
-  for (const file of ['package.blood', 'module.blood', 'stash.blood', 'rn_stash.c']) {
-    cpSync(join(PACKAGE, '../../blood/rn', file), join(dir, 'blood/rn', file))
-  }
-  for (const file of ['package.json', 'tsconfig.json']) cpSync(join(HELLO_MODULE, file), join(dir, file))
   symlinkSync(NODE_MODULES, join(dir, 'node_modules'))
-
-  const cli = join(PACKAGE, 'dist/cli.js')
-  run(dir, process.execPath, cli, 'extract')
-  run(dir, process.execPath, cli, 'generate')
-  run(dir, join(NODE_MODULES, '.bin/nitrogen'))
+  run(dir, process.execPath, join(PACKAGE, 'dist/cli.js'), 'all', '--platform', 'host')
   const { rtPrefix, header, include } = names
+  assert.ok(existsSync(join(dir, 'cpp', header)), 'the C header, next to BloodBridge.hpp')
   mkdirSync(join(dir, 'build'))
   run(
     join(dir, 'blood'), 'blood', 'build', '.', '--emit', 'cdylib', '--rt-prefix', rtPrefix,
@@ -107,7 +100,10 @@ ${methods.map((name) => `  addon::define<&${className}::${name}>(env, exports, "
 test('hello: compiles with the headers of Nitro and JSI, and runs', options, async (t) => {
   const project = build(t, HELLO_MODULE, { rtPrefix: 'bhello_rt', header: 'bhello.h', include: 'cpp' })
   const { dir, includes } = project
-  run(dir, CXX, '-fsyntax-only', ...CXXFLAGS, ...includes, ...nitroHeaders(dir), 'cpp/HybridHello.cpp')
+  const nitro = nitroHeaders(dir)
+  for (const file of ['cpp/HybridHello.cpp', 'bench/HybridBench.cpp']) {
+    run(dir, CXX, '-fsyntax-only', ...CXXFLAGS, ...includes, ...nitro, file)
+  }
   const output = run(dir, 'sh', join(HELLO_MODULE, 'tests/run.sh'), dir)
   assert.match(output, /all checks passed/)
 

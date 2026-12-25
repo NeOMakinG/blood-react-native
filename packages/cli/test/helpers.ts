@@ -9,6 +9,16 @@ export const FIXTURES = join(import.meta.dirname, 'fixtures')
 export const GOLDEN = join(import.meta.dirname, 'golden')
 export const HELLO_MODULE = join(PACKAGE, '../../examples/hello-module')
 
+/** The golden copy of a generated file. A real `package.json` would change how Node and tsc read its neighbours. */
+export function goldenFile(path: string): string {
+  return join(GOLDEN, path === 'package.json' ? '_package.json' : path)
+}
+
+/** What an earlier `extract` could have written. */
+export const OLD_INTERFACE = JSON.stringify({
+  version: 1, module: 'hello', service: 'Old', functions: [{ name: 'old', params: [], returns: 'void', fails: [], async: false }],
+})
+
 type Json = Record<string, unknown>
 
 const fixture = (name: string): Json => JSON.parse(readFileSync(join(FIXTURES, name), 'utf8')) as Json

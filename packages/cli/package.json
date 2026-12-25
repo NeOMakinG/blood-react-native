@@ -1,7 +1,7 @@
 {
   "name": "blood-rn",
   "version": "0.0.1",
-  "description": "Generates the React Native (Nitro) binding of a Blood service",
+  "description": "Turns a Blood service into a React Native (Nitro) module for Expo apps",
   "private": true,
   "license": "MIT",
   "type": "module",
@@ -9,11 +9,14 @@
   "files": ["dist", "README.md"],
   "engines": { "node": ">=22" },
   "scripts": {
-    "build": "tsc -p tsconfig.build.json",
+    "build": "tsc -p tsconfig.build.json && npm run copy-rn",
+    "copy-rn": "mkdir -p dist/rn && cd ../../blood/rn && cp package.blood module.blood stash.blood rn_stash.c ../../packages/cli/dist/rn/",
+    "prepack": "npm run build",
     "typecheck": "tsc -p tsconfig.json",
     "test": "npm run build && npm run typecheck && node --test \"test/*.test.ts\""
   },
   "devDependencies": {
+    "@expo/config-plugins": "57.0.13",
     "@types/node": "^22.20.8",
     "typescript": "~6.0.3"
   }

@@ -1,3 +1,3 @@
 /// Built from a temporary copy: run.sh puts blood/rn next to the two packages, because
-/// Blood 0.0.22 takes no path dependency outside the workspace.
+/// Blood 0.0.22 takes no path dependency outside the workspace. A module gets its copy from `blood-rn sync`.
 Workspace { members: ["aa", "bb", "rn"] }

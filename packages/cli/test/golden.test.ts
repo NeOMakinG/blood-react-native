@@ -5,15 +5,15 @@ import { test } from 'node:test'
 import { parseConfig } from '../src/config.ts'
 import { generate } from '../src/generate.ts'
 import { parseInterface } from '../src/interface.ts'
-import { fn, GOLDEN, HELLO_MODULE, helloConfig, helloInterface, importWrapper } from './helpers.ts'
+import { fn, GOLDEN, goldenFile, HELLO_MODULE, helloConfig, helloInterface, importWrapper } from './helpers.ts'
 
 const files = (config: unknown, iface: unknown): Map<string, string> =>
   new Map(generate(parseConfig(config), parseInterface(iface)).map((f) => [f.path, f.content]))
 
-// Update with: node dist/cli.js generate --config test/fixtures/blood-rn.json --out test/golden
+// Update with: node test/update-golden.ts
 for (const [path, content] of files(helloConfig(), helloInterface())) {
   test(`golden: ${path}`, () => {
-    assert.equal(content, readFileSync(join(GOLDEN, path), 'utf8'))
+    assert.equal(content, readFileSync(goldenFile(path), 'utf8'))
   })
 }
 

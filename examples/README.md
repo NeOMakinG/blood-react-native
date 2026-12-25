@@ -1,12 +1,12 @@
 # Example
 
 `hello-module` is a Nitro module for the Blood service in `hello-module/blood`. The
-[`blood-rn` CLI](../packages/cli) generates its binding from `blood-rn.json`. The Android and iOS build
-files and `Bench`, the C++ baseline of the benchmark, are written by hand.
-`app` is an Expo dev-build app that shows the result.
+[`blood-rn` CLI](../packages/cli) generates its binding and its packaging from `blood-rn.json`
+([docs/packaging.md](../docs/packaging.md)). Only `Bench` in `hello-module/bench`, the C++ baseline of the benchmark, is
+written by hand. `app` is an Expo dev-build app that shows the result.
 
 Prerequisites: Blood 0.0.22 (`blood --version`), Node 22, and per platform:
-Android NDK (`ANDROID_NDK_HOME`, r27+, JDK 17+) or Xcode 26 with CocoaPods.
+Android NDK r27+ (in `ANDROID_HOME`, or set `ANDROID_NDK_HOME`) and JDK 17+, or Xcode 26 with CocoaPods.
 
 ```sh
 # run from the examples/ directory
@@ -24,14 +24,15 @@ Requirements and limits:
 
 See `docs/known-issues.md`.
 
-After a change of the Blood service, regenerate the binding (first `npm ci && npm run build` in `packages/cli`):
+After a change of the Blood service (first `npm ci && npm run build` in `packages/cli`):
 
 ```sh
 cd hello-module
-node ../../packages/cli/dist/cli.js extract
-node ../../packages/cli/dist/cli.js generate
-npm run specs
+node ../../packages/cli/dist/cli.js all     # or: --platform android, ios or host
 ```
 
-Host tests (C++ glue against the real Blood library): `hello-module/tests/run.sh`; Blood unit tests: `cd hello-module/blood && blood test`.
+`app` has the module as a link, so it needs no new install, only a new build. An app outside of this repository should have a
+copy: see [docs/packaging.md](../docs/packaging.md#installing-a-module-into-an-app).
+
+Host tests (C++ glue against the real Blood library): `hello-module/tests/run.sh`; Blood unit tests: `hello-module/build-blood.sh sync && cd hello-module/blood && blood test` (`sync` writes the generated `blood/.blood-rn/` runtime that Blood needs to find).
 iOS simulator builds are arm64 only (Apple Silicon Mac).

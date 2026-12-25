@@ -1,24 +1,35 @@
 # blood-rn
 
-Generates the React Native binding of a Blood service that has `@derive(rn.Module)`.
+Turns a Blood service that has `@derive(rn.Module)` into a React Native module that an Expo app can install.
 
-It writes the Blood exports, the C++ class that calls them, the Nitro spec of that class, `nitro.json`
-and the TypeScript wrapper with its codec. [examples/hello-module](../../examples/hello-module) is its output, plus the Android
-and iOS build files, which are still written by hand.
+The author writes the service and `blood-rn.json`. The CLI writes the binding (Blood exports, C++ class, Nitro spec,
+TypeScript wrapper) and the packaging (`package.json`, Gradle, CMake, podspec, Expo config plugin), and builds the Blood
+library. [examples/hello-module](../../examples/hello-module) is its output, and
+[docs/packaging.md](../../docs/packaging.md) explains what each file is for and how an app installs the module.
 
 ```sh
-blood-rn extract     # runs `blood run . -- --rn-interface` in bloodDir, writes interface.json
-blood-rn generate    # writes the binding; --check only compares, and exits with 1 on a difference
-nitrogen             # generates the C++ base class from the Nitro spec
-blood build . --emit staticlib --rt-prefix bhello_rt --emit-header ../cpp/bhello.h -o libbhello.a
+npm ci && npm run build && npm link     # once, here: blood-rn is not on npm yet
+
+blood-rn init my-sensor     # a new module with a sample service, ready to install
+cd my-sensor
+blood-rn all                # after each change of blood/main.blood
 ```
 
-Run `blood build` in `bloodDir`, with `cdylib` instead of `staticlib` for Android. `--rt-prefix` must be
-the `rtPrefix` of the configuration, because the C++ code calls the runtime functions by that name.
+| Command | What it does |
+|---|---|
+| `init [dir]` | writes a sample service and its configuration, runs `npm install`, then does the same as `all`. The directory must be empty, except for `.git`, README and LICENSE; its name becomes the name of the module. With `--no-install` it stops after `generate`. If it fails, the same command continues |
+| `all` | `extract`, `generate`, nitrogen, TypeScript, `build` |
+| `sync` | writes what Blood needs next to `main.blood`: `package.blood`, `workspace.blood`, and the bridge's Blood library in `.blood-rn/`, which git ignores. The other commands do this too. In a fresh clone, run it before `blood test` or the language server |
+| `extract` | runs `blood run . -- --rn-interface` in `bloodDir` and writes `interface.json`. It replaces no file that is not interface JSON |
+| `generate` | writes the binding and the packaging; `--check` only compares, and exits with 1 on a difference. A missing `.blood-rn/` is not one |
+| `build` | builds the Blood library and its C header |
 
-`main` of the Blood package must print `<Service>.rn_interface()` when it gets `--rn-interface`.
-After renaming or removing an operation, delete the generated `exports.blood` before `extract`: it no
-longer compiles. The JSON is described in [docs/interface-schema.md](../../docs/interface-schema.md).
+`--platform` of `init`, `all` and `build` is `android`, `ios` (macOS only), `host` (only shows that the package compiles, and
+updates the header), `none` or `all` (the default: Android, and iOS on macOS; use `init --platform ios` on a Mac without the Android NDK). The NDK, r27 or
+newer, comes from `ANDROID_NDK_HOME`, or else from `ANDROID_HOME`.
+
+`main` of the Blood package must print `<Service>.rn_interface()` when it gets `--rn-interface`. The JSON is described in
+[docs/interface-schema.md](../../docs/interface-schema.md).
 
 ## blood-rn.json
 
@@ -30,7 +41,8 @@ longer compiles. The JSON is described in [docs/interface-schema.md](../../docs/
   "layer": "blood_hello.Hello.Live",
   "prefix": "bhello",
   "androidNamespace": "bloodhello",
-  "iosModuleName": "BloodHello"
+  "iosModuleName": "BloodHello",
+  "package": { "name": "blood-hello", "version": "0.0.1", "license": "MIT" }
 }
 ```
 
@@ -45,10 +57,20 @@ longer compiles. The JSON is described in [docs/interface-schema.md](../../docs/
 | `cxxNamespace` | under `margelo::nitro` (default `blood`); dots separate levels |
 | `androidNamespace` | under `com.margelo.nitro`; dots separate levels |
 | `iosModuleName` | pod name, also the name of the Android C++ library |
+| `package` | what `package.json` says: `name` (default `blood-hello` for `BloodHello`), `version` (`0.0.1`), `description`, `license` (`UNLICENSED`), `author`, `homepage`, `private` (`true`: npm refuses to publish it) |
+| `androidMinSdk` | lowest Android API level (default and minimum 28) |
+| `iosDeploymentTarget` | lowest iOS version (default and minimum `"16.4"`) |
+| `extraHybrids` | C++ files of your own Nitro objects, `Hybrid<Name>.cpp`, which the module also builds and registers. The header and the spec `<Name>.nitro.ts` are next to it |
+| `handWritten` | generated files that you write yourself instead, for example `"package.json"` |
 | `outputs` | `exports` (`<bloodDir>/exports.blood`), `spec` (`src/specs/<moduleName>.nitro.ts`), `index` (`src/index.ts`), `codec` (`src/codec.ts`, only written if the service uses lists, options, structs or enums), `nitroJson` (`nitro.json`), `cppHeader` and `cppSource` (`cpp/Hybrid<moduleName>.hpp`, `.cpp`), `cppBridge` (`cpp/BloodBridge.hpp`) |
 
 Paths are relative to the configuration file and stay inside its directory. They can contain ASCII letters,
-digits and `_ . / @ + -`. An output cannot be the configuration or the interface JSON.
+digits and `_ . / @ + -`. An output cannot be the configuration, the interface JSON or another generated file. The places of
+the packaging files are fixed.
+
+`generate` refuses to replace a file that it has not written: one without "Generated by blood-rn". Delete the file, or add it
+to `handWritten`. This does not apply to `.blood-rn/`, where changes are always overwritten. `build` replaces only a C header from
+Blood. No command writes or deletes through a symbolic link inside the module; the directory of the module may be one.
 
 ## Types
 
@@ -84,4 +106,7 @@ module named `Error` or `Int64`), are refused by `generate`.
 `npm ci && npm test`. Two of the tests compile the generated C++ against the real Nitro and JSI headers,
 and run it and the TypeScript in Node with a real Blood library. They need `blood`, the headers of Node, a C++20 compiler and `npm ci` in
 `examples/hello-module`; without these they are skipped, or fail if `CI` is set. After a change of the output, update the golden files with
-`node dist/cli.js generate --config test/fixtures/blood-rn.json --out test/golden`.
+`node test/update-golden.ts`, and the example with `node ../../packages/cli/dist/cli.js all --platform host` in `examples/hello-module`.
+
+`npm run build` copies the Blood package `rn` from `blood/rn` to `dist/rn`, from where `sync` copies it into a module. After
+a change in `blood/rn`, run both.

@@ -11,6 +11,7 @@
 #import <type_traits>
 
 #include "HybridHello.hpp"
+#include "HybridBench.hpp"
 
 @interface BloodHelloAutolinking : NSObject
 @end
@@ -28,6 +29,15 @@
                     "The HybridObject \"HybridHello\" is not default-constructible! "
                     "Create a public constructor that takes zero arguments to be able to autolink this HybridObject.");
       return std::make_shared<HybridHello>();
+    }
+  );
+  HybridObjectRegistry::registerHybridObjectConstructor(
+    "Bench",
+    []() -> std::shared_ptr<HybridObject> {
+      static_assert(std::is_default_constructible_v<HybridBench>,
+                    "The HybridObject \"HybridBench\" is not default-constructible! "
+                    "Create a public constructor that takes zero arguments to be able to autolink this HybridObject.");
+      return std::make_shared<HybridBench>();
     }
   );
 }

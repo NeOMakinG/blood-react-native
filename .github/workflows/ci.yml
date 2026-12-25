@@ -51,11 +51,14 @@ jobs:
         with: { node-version: 22 }
       - name: Install Blood
         run: *install-blood
+      - name: blood-rn builds, and copies the bridge's Blood library into the module
+        run: |
+          (cd packages/cli && npm ci && npm run build)
+          examples/hello-module/build-blood.sh sync
       - name: blood test
         run: cd examples/hello-module/blood && blood test
       - name: generated files are up to date
         run: |
-          (cd packages/cli && npm ci && npm run build)
           cd examples/hello-module
           node ../../packages/cli/dist/cli.js extract
           node ../../packages/cli/dist/cli.js generate --check
@@ -143,6 +146,7 @@ jobs:
           echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
       - name: Blood tests and C++ glue tests on macOS
         run: |
+          examples/hello-module/build-blood.sh sync
           (cd examples/hello-module/blood && blood test)
           examples/hello-module/tests/run.sh
       - name: Build the Blood xcframework (ios-arm64 and ios-sim-arm64)

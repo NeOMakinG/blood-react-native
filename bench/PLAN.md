@@ -4,8 +4,8 @@ Rules: release builds, repeated runs, median with min..max, state emulator/simul
 JS source next to the numbers, report losses. Compare against: plain JS (best reasonable version),
 hand-written Nitro C++, a Rust module through craby, and uniffi-bindgen-react-native.
 
-Status: speed is measured on the iOS Simulator for call overhead, short strings, `reverse` and FNV-1a over 1 MiB, and errors, against
-JS, hand-written Nitro C++ and craby. The numbers are in [RESULTS.md](RESULTS.md). uniffi-bindgen-react-native was not compared.
+Status: speed is measured on the iOS Simulator and on one real Android phone for call overhead, short strings, `reverse` and FNV-1a over 1 MiB, and errors, against
+JS and hand-written Nitro C++ on both, and craby on the simulator only (craby was not measured on the phone). The numbers are in [RESULTS.md](RESULTS.md). uniffi-bindgen-react-native was not compared.
 
 Done:
 

@@ -6,7 +6,7 @@ Call [Blood](https://github.com/anomalyco/blood) code from React Native as a nor
 > **generator** ([packages/cli](packages/cli)) turns a Blood `@derive(rn.Module)` service into a typed
 > Nitro module with its packaging (Gradle, CMake, podspec, Expo config plugin; [docs/packaging.md](docs/packaging.md)): numbers, 64-bit ints (`bigint`), booleans, strings, structs, enums, lists, `Option`,
 > `ArrayBuffer` in and out, typed errors (`BloodError`, `BloodTrap`). Tested in
-> [examples/hello-module](examples/hello-module) with an in-app self-test (run on the simulator and emulator) in the [example app](examples/app).
+> [examples/hello-module](examples/hello-module) with an in-app self-test (run on the simulator, an emulator and one real Android phone) in the [example app](examples/app).
 > **Planned (not built yet):** async/Promises, callbacks/events, a markdown example
 > app, and web (wasm). `blood-rn` is not on npm yet. See [docs/known-issues.md](docs/known-issues.md).
 >
@@ -15,8 +15,9 @@ Call [Blood](https://github.com/anomalyco/blood) code from React Native as a nor
 > **It is not yet safe to assume that an app built on this passes App Store review.** Nothing has been submitted.
 >
 > **Platforms:** iOS (arm64) and **Android arm64 only** (Blood has no other Android target; x86_64 emulators run it
-> through translation). Everything was tested on the iOS Simulator and an emulator: **call times on a real phone have not
-> been measured**, and Android emulator timings are unexplained.
+> through translation). Everything was tested on the iOS Simulator and an emulator, and the self-test and the call times were also
+> run and measured on **one real Android phone (one model)**: small calls cost about 1.2-1.7x a hand-written C++ call there
+> ([bench/RESULTS.md](bench/RESULTS.md)). **No iPhone was measured**, and nothing was tested on other Android devices.
 
 ```
 TS/JS -> JSI -> C++ glue (Nitro HybridObject) -> C ABI -> Blood (.a on iOS, .so on Android)
@@ -143,22 +144,27 @@ See [examples/README.md](examples/README.md) for requirements and
 
 ## Numbers
 
-Measured on the iOS Simulator (Apple Silicon host CPU, **not a device**), release build, Hermes. Full tables, method,
-the comparison with hand-written Nitro C++ and with craby (Rust), lines of code, safety and size:
-[bench/RESULTS.md](bench/RESULTS.md).
+**One real Android phone (a Seeker, Android 16, arm64; one model, so not typical), release build, Hermes**, medians of 9 rounds in
+two separate launches (the rows shown differ between them by about 1%). Full tables, method, the iOS Simulator numbers, the comparison with
+hand-written Nitro C++ and with craby (Rust), lines of code, safety and size: [bench/RESULTS.md](bench/RESULTS.md).
 
-| per call | JS | hand-written Nitro C++ | Blood via this bridge |
-|---|---|---|---|
-| noop | 11 ns | 73 ns | 91 ns |
-| greet("World") | 58 ns | 126 ns | 196 ns |
-| fnv1a over 1 MiB | 45.4 ms | 1.001 ms | 1.002 ms |
+| per call | JS | hand-written Nitro C++ | Blood via this bridge | Blood / C++ |
+|---|---|---|---|---|
+| noop | 23 ns | 269 ns | 345 ns | 1.3x |
+| greet("World") | 161 ns | 386 ns | 663 ns | 1.7x |
+| reverse 64 B | 2.19 us | 1.87 us | 2.29 us | 1.2x |
+| fnv1a over 1 MiB | 132 ms | 1.26 ms | 1.39 ms | **1.10x (Blood is 10% slower)** |
 
-Heavy byte work (the hash) matches hand-written C++ (native code beats JS there); tiny calls cost about 18-70 ns more than
-C++ and are slower than plain JS, so batch work. The case for this bridge is generated typed marshaling of Blood
-services, not speed or safety versus Rust. **craby (Rust) still has the more mature scaffolding and ecosystem**: it is on npm, also creates
-an example app, and builds all four Android ABIs and the Intel simulator. Since milestone M5 `blood-rn` generates the packaging too:
-the example module keeps 11 lines of it, down from 359, where the craby module keeps 172 from its scaffold
-([bench/loc/RESULTS.md](bench/loc/RESULTS.md)). The whole comparison is in [bench/RESULTS.md](bench/RESULTS.md). Android call latency on the (translated) emulator is unexplained and unverified.
+Small calls cost about 1.2-1.7x a hand-written C++ call, the 1 MiB hash is 10% slower than C++, and **plain JS is faster than a native call for
+tiny work** (noop, add, greet: 23-161 ns against 270-660 ns), so batch work; native code wins by about 60-105x on 1 MiB buffers. About 100 ns of a small
+Blood call is the generated TypeScript wrapper (typed errors, argument handling), and the hash gap is probably code generation (not investigated): both are known and
+not optimised in 0.1.0 ([docs/known-issues.md](docs/known-issues.md)). On the iOS Simulator (a Mac's CPU, **not a device**) the gaps are
+smaller; no iPhone was measured.
+
+The case for this bridge is generated typed marshaling of Blood services, not speed or safety versus Rust. **craby (Rust) still has the more
+mature scaffolding and ecosystem**: it is on npm, also creates an example app, and builds all four Android ABIs and the Intel simulator.
+Since milestone M5 `blood-rn` generates the packaging too: the example module keeps 11 lines of it, down from 359, where the craby module keeps
+172 from its scaffold ([bench/loc/RESULTS.md](bench/loc/RESULTS.md)). The whole comparison is in [bench/RESULTS.md](bench/RESULTS.md).
 
 Requirements: Blood 0.0.22, Expo SDK 57 (RN 0.86), Nitro 0.37.2, a development build (no Expo Go).
 Blood only targets arm64 on Android.

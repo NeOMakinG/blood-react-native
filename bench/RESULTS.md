@@ -2,9 +2,8 @@
 
 Date 2026-12-25. Blood 0.0.22, Nitro 0.37.2, Expo SDK 57 (RN 0.86.3), Hermes, **release** builds.
 Medians of 9 runs; ranges are in the receipts. These are **iOS Simulator numbers on an Apple Silicon Mac (host CPU), not
-device numbers**. Android numbers exist only for an x86_64 emulator running the arm64 app through binary
-translation; they are kept in [receipts](receipts/m3-android-emulator-translated.txt) and are not used for any claim
-(see "Open: Android" below).
+device numbers**. The Android numbers are from one real phone (a separate section below); the older x86_64-emulator numbers (arm64 through binary
+translation) are in the [receipts](receipts/m3-android-emulator-translated.txt) and are not used for any claim about Blood's speed on Android (only to describe the discrepancy in the phone section and in "Android emulator numbers", and for the hash parity noted under the phone table).
 
 Harness: [examples/app/bench.ts](../examples/app/bench.ts). Raw output: [receipts/m3-ios-sim-full.png](receipts/m3-ios-sim-full.png)
 (JS, hand-written Nitro C++ and Blood in one app) and [craby-module/RESULTS.md](craby-module/RESULTS.md) (craby ran in its
@@ -28,8 +27,8 @@ Reading it:
 - **The generated wrapper costs ~30 ns per call for `noop` and `add`** (the `try`/`catch` for typed errors). Only these two were measured
   with and without it, so this holds for scalars, not for structs, enums, lists and options, which the wrapper also packs and unpacks. Its
   check of `ArrayBuffer` arguments is newer than these numbers and not in them. For the same two calls the glue itself is on par with
-  hand-written C++. On greet (+70 ns) the extra is UTF-8 handling and the buffered result protocol.
-- **Heavy byte work is at parity or better**: the hash is identical to C++ (it is compiler-bound), and `reverse` of 1 MiB
+  hand-written C++. On greet (+70 ns) the extra is probably UTF-8 handling and the buffered result protocol (not profiled).
+- **On the iOS Simulator heavy byte work is at parity or better**: the hash is identical to C++ (it is compiler-bound; on the real phone it is 10% slower, see below), and `reverse` of 1 MiB
   is faster than the C++ baseline in this app, but **do not read that as Blood beating C++**: the baseline is compiled by Xcode at its
   Release default `-Os`, which does not vectorize its `std::reverse_copy`; at `-O2` on the same Mac, the same C++ loop is 7-11% *faster*
   than this Blood version (`blood-reverse/README.md`). The first Blood `reverse` (a push loop) took 0.678 ms in this app against
@@ -83,16 +82,57 @@ Rust cleans up after a failure; Blood does not (next section).
 If the shared Nitro runtime is counted too (Android +998 KB, iOS +402 KB), craby is the smallest of the three.
 `libbhello.so` is 130 KB on Android (Blood runtime and the 7 functions together; not measured separately).
 
-## Open: Android
+## Speed on a real Android phone (one phone, one model)
 
-On the translated emulator, *small* Blood calls are slow, including the raw object without the TS wrapper (noop 2458 ns vs 534 ns
-for hand-written C++; byte-heavy calls such as the 1 MiB hash and reverse are fine); on iOS the same raw call is on par with C++. Early M1 numbers on the same emulator showed 597 vs 547 ns, so
-something changed since then (generated glue, runtime prefix, or the Blood build). Binary translation may amplify it; I did not isolate
-the cause and cannot without a physical arm64 device. **Treat Android call latency as unverified.**
+A Seeker (Android 16, arm64-v8a, native code, no translation), release build of commit 6b22f5e with Hermes, on USB power at 100%
+(so the charging heat is included), screen on and unlocked. Two separate app launches, a pause between them (it did not visibly cool the phone: the battery read 32.0 C both after launch 1 and before launch 2);
+battery temperature 31-32 C before and 32-33 C after each launch. The battery temperature is the only usable thermal signal in the receipt
+(its other thermal readings are constant, probably cached). The values are `launch 1 / launch 2`,
+medians of 9 rounds; ranges are in [receipts/m6-android-phone.txt](receipts/m6-android-phone.txt). **This is one phone of one model**:
+do not read it as typical of Android devices. Not measured on a phone: iOS (the iOS numbers above are the simulator's) and craby (its
+APK no longer exists, and re-installing Rust for it was ruled out).
+
+| call (ns per call unless stated) | JS | hand-written Nitro C++ | Blood, generated | Blood / C++ (mean of both launches) |
+|---|---|---|---|---|
+| noop | 23 / 23 | 269 / 268 | 345 / 346 | 1.29x |
+| add | 31 / 31 | 299 / 297 | 388 / 388 | 1.30x |
+| greet("World") | 161 / 161 | 386 / 382 | 663 / 666 | 1.73x |
+| reverse 64 B | 2189 / 2183 | 1865 / 1889 | 2288 / 2317 | 1.23x (the ranges overlap: soft) |
+| reverse 1 MiB | 27.3 ms / 27.3 ms | 0.442 / 0.395 ms | 0.352 / 0.323 ms | 0.81x |
+| fnv1a 1 MiB | 131.5 / 130.8 ms | 1.259 / 1.266 ms | 1.391 / 1.397 ms | 1.10x |
+| checkedDiv(1,0) throws | 1132 / 1132 | 210,000 / 205,000 | 260,000 / 256,000 | 1.24x |
+
+Blood on the raw generated object (no TypeScript wrapper): noop 246 / 241 ns, add 285 / 281 ns.
+
+What it says:
+- **The emulator's 5x did not show up on the phone.** On the translated emulator a small Blood call cost about 5x a hand-written C++ call (noop 2.5-2.9 us
+  vs 0.5 us); on the phone it costs 1.3x (345 vs 269 ns). The emulator figures were most likely an artifact of running arm64 code through binary
+  translation: the emulator's times were about 2x (C++) and 8x (Blood) the phone's. That is the likely explanation, not a proven one, and one fact
+  argues against it being the whole story: an earlier build of the module (M1, `receipts/m1-rough.json`) measured only 597 vs 547 ns (1.1x) on
+  the same translated emulator, so something in the Blood path changed between that build and this one (the generated glue, the runtime
+  prefix or the Blood build); the emulator run and the phone run also used different commits. I did not isolate it, and a real phone
+  does not show it.
+- **Where the time goes on the phone** (noop): the glue and the Blood call are as fast as hand-written C++ (raw noop 246 ns vs 269 ns); the
+  generated TypeScript wrapper (try/catch for typed errors, argument handling) adds about 100 ns (345 vs 246 ns), which is the whole
+  difference to C++ for noop and add (76-91 ns). On the iOS Simulator
+  the wrapper costs about 30 ns, so the wrapper is the part to optimize if small calls matter. `greet` is 1.7x C++, probably because strings go through
+  the buffered result protocol and UTF-8 handling (a hypothesis: I did not profile it).
+- **The 1 MiB hash is 10% slower than C++ on the phone** (it was at parity on the emulator and the simulator). The bridge adds one call, so the difference is probably code generation (Blood's LLVM versus the NDK's clang at -O2), but I did not
+  investigate it and cannot exclude the bridge.
+- **`reverse` of 1 MiB is faster than my C++ baseline again** (0.81x). On iOS the baseline was built at -Os; here it is already at -O2, and the ranges of the two nearly touch in launch 2 (C++ minimum 0.377 ms, Blood maximum 0.380 ms), so this row is soft. The baseline is a simple loop (a better C++ loop would probably close it; not tested).
+- **Throwing is slow** in both native paths (about 0.2 ms, against 1 us in JS): use typed errors for exceptional cases, not control flow.
+- **JS wins for tiny work** (23-31 ns for noop/add) and loses about 60-105x on 1 MiB of byte work (hash: 94-95x for Blood, 103-104x for C++; reverse: 78-85x for Blood, 62-69x for C++); a native call costs 270-390 ns here.
+
+## Android emulator numbers
+
+The x86_64 emulator running the arm64 app through binary translation gave small Blood calls about 5x the cost of C++ (noop 2458 ns vs
+534 ns for the raw object). The real phone above does not show this. Those emulator numbers are kept in the
+[receipts](receipts/m3-android-emulator-translated.txt) and are used here only to describe that discrepancy, not as evidence about
+Blood's speed on Android.
 
 ## Verdict so far
 
-On the iOS Simulator the generated bridge matches hand-written C++ on the hash and is 18-70 ns slower per call on tiny calls (the wrapper is ~30 ns of that for `noop` and `add`). The case for it
+On the iOS Simulator the generated bridge matches hand-written C++ on the hash and is 18-70 ns slower per call on tiny calls (the wrapper is ~30 ns of that for `noop` and `add`). On one real Android phone small calls are about 1.2-1.7x the cost of hand-written C++ (noop/add 1.3x; the whole gap there is the ~100 ns wrapper), and the 1 MiB hash is 10% slower. The case for it
 is typed marshaling of structs, enums, lists, options, errors and 64-bit ints from one Blood service (not benchmarked here:
 that path packs and unpacks in generated TypeScript), not speed and not safety versus Rust. craby is ahead today on the
 maturity of its scaffolding and on total size; since M5 the lines that the author keeps are fewer for Blood (103 for 13 functions) than for craby (238 for 7 functions), a count that is not like for like: Blood's module code handles more functions, craby's packaging is scaffolded by its own tool.

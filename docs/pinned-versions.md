@@ -37,10 +37,10 @@ CI does not pin the versions that it takes from its runners, so they change when
 
 | Platform | Lowest version | Architectures | Tested on |
 |---|---|---|---|
-| Android | API 28 | arm64-v8a only | x86_64 emulator with API 35, which translates arm64 |
+| Android | API 28 | arm64-v8a only | x86_64 emulator with API 35, which translates arm64; one real phone (Android 16, arm64) |
 | iOS | 17.0 | arm64 devices, arm64 simulator | simulator, with Xcode 26.3 |
 
-Nothing has been tested on a real phone. The module needs the New Architecture and a development build; Expo Go cannot load it.
+The self-test (33 checks) and the benchmark ran on one real Android phone (one model, Android 16, arm64); nothing was tested on an iPhone or on other Android devices. The module needs the New Architecture and a development build; Expo Go cannot load it.
 
 ## Known not to work
 

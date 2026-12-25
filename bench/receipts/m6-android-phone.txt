@@ -1,0 +1,88 @@
+# One real phone: Seeker, Android 16, arm64-v8a (native, no translation). One phone, one model.
+# 2026-12-25. Release build of commit 6b22f5e (Hermes), two separate app launches, phone on USB power at 100% (so
+# charging heat counts), screen on and unlocked; phone left to cool to <= 32.0 C between launches.
+# Battery temperature is in tenths of a degree C. Thermal status 0 = none. Log read with --pid of the app only.
+# Caveats: the CPU= and SKIN= values are identical in every sample, so they are probably cached readings and say nothing;
+# the battery temperature is the only usable signal. It read 32.0 C after launch 1 and again before launch 2, so the pause between
+# launches did not cool the phone below that (launch 2 started at 32.0 C, not 31.0 C). The ranges in the receipt are the app's own.
+
+## launch 1
+-- before launch 1:  level: 100 temperature: 310 Capacity level: 5  | Thermal Status: 0 | CPU=60.024 SKIN=35.801
+pid=30214
+-- after launch 1:  level: 100 temperature: 320 Capacity level: 5  | Thermal Status: 0 | CPU=60.024 SKIN=35.801
+SELFTEST OK
+BENCH_RESULT
+android dev=false median of 9 runs [min..max], per call
+-- noop / add on the raw Nitro object (no TS wrapper)
+  Blood raw noop               246 ns [246 ns..247 ns]
+  Blood raw add                285 ns [283 ns..285 ns]
+-- noop
+  JS                            23 ns [23 ns..23 ns]
+  hand-written Nitro C++       269 ns [268 ns..270 ns]
+  Blood (generated)            345 ns [344 ns..346 ns]
+-- add
+  JS                            31 ns [31 ns..32 ns]
+  hand-written Nitro C++       299 ns [299 ns..300 ns]
+  Blood (generated)            388 ns [386 ns..389 ns]
+-- greet("World")
+  JS                           161 ns [160 ns..180 ns]
+  hand-written Nitro C++       386 ns [385 ns..389 ns]
+  Blood (generated)            663 ns [661 ns..665 ns]
+-- reverse 64 B
+  JS                          2189 ns [2188 ns..2245 ns]
+  hand-written Nitro C++      1865 ns [1830 ns..2573 ns]
+  Blood (generated)           2288 ns [2154 ns..3034 ns]
+-- reverse 1 MiB
+  JS                        27.330 ms [27.259 ms..27.394 ms]
+  hand-written Nitro C++     0.442 ms [0.414 ms..0.490 ms]
+  Blood (generated)          0.352 ms [0.307 ms..0.406 ms]
+-- fnv1a 1 MiB
+  JS                       131.543 ms [131.497 ms..132.009 ms]
+  hand-written Nitro C++     1.259 ms [1.258 ms..1.278 ms]
+  Blood (generated)          1.391 ms [1.387 ms..1.395 ms]
+-- checkedDiv(1,0) throws
+  JS                          1132 ns [906 ns..1158 ns]
+  hand-written Nitro C++     0.210 ms [0.210 ms..0.212 ms]
+  Blood (generated)          0.260 ms [0.259 ms..0.262 ms]
+(sink 1679058227400)
+
+## launch 2
+cooled to 320
+-- before launch 2:  level: 100 temperature: 320 Capacity level: 5  | Thermal Status: 0 | CPU=60.024 SKIN=35.801
+pid=30718
+-- after launch 2:  level: 100 temperature: 330 Capacity level: 5  | Thermal Status: 0 | CPU=60.024 SKIN=35.801
+SELFTEST OK
+BENCH_RESULT
+android dev=false median of 9 runs [min..max], per call
+-- noop / add on the raw Nitro object (no TS wrapper)
+  Blood raw noop               241 ns [241 ns..243 ns]
+  Blood raw add                281 ns [280 ns..284 ns]
+-- noop
+  JS                            23 ns [23 ns..24 ns]
+  hand-written Nitro C++       268 ns [268 ns..268 ns]
+  Blood (generated)            346 ns [345 ns..346 ns]
+-- add
+  JS                            31 ns [31 ns..31 ns]
+  hand-written Nitro C++       297 ns [296 ns..298 ns]
+  Blood (generated)            388 ns [388 ns..389 ns]
+-- greet("World")
+  JS                           161 ns [160 ns..181 ns]
+  hand-written Nitro C++       382 ns [381 ns..383 ns]
+  Blood (generated)            666 ns [664 ns..667 ns]
+-- reverse 64 B
+  JS                          2183 ns [2180 ns..2234 ns]
+  hand-written Nitro C++      1889 ns [1853 ns..2586 ns]
+  Blood (generated)           2317 ns [2178 ns..3051 ns]
+-- reverse 1 MiB
+  JS                        27.307 ms [27.226 ms..27.320 ms]
+  hand-written Nitro C++     0.395 ms [0.377 ms..0.480 ms]
+  Blood (generated)          0.323 ms [0.282 ms..0.380 ms]
+-- fnv1a 1 MiB
+  JS                       130.839 ms [130.792 ms..131.276 ms]
+  hand-written Nitro C++     1.266 ms [1.265 ms..1.266 ms]
+  Blood (generated)          1.397 ms [1.388 ms..1.402 ms]
+-- checkedDiv(1,0) throws
+  JS                          1132 ns [913 ns..1162 ns]
+  hand-written Nitro C++     0.205 ms [0.204 ms..0.206 ms]
+  Blood (generated)          0.256 ms [0.255 ms..0.257 ms]
+(sink 1679058227400)

@@ -58,7 +58,8 @@ are not the reverse itself: a large result is kept on the Blood side and copied 
 
 ## Not measured
 
-- No timing on a phone. In-app timing on the iOS Simulator is in `bench/RESULTS.md`: the first version (push loop) took 0.678 ms
+- Only one phone was measured, and only the in-app run: `bench/RESULTS.md` has Blood 0.32-0.35 ms vs 0.40-0.44 ms for the C++ baseline there
+  (built at -O2), and the iOS Simulator numbers: the first version (push loop) took 0.678 ms
   for 1 MiB against 0.317 ms for C++; this version takes 0.189 ms. That C++ baseline is built by Xcode with its Release default
   of `-Os`, which does not vectorize the loop; at `-O2` on the same Mac the table above has C++ 7-11% faster than this Blood version.
 - The machines were in use, and the x86 clock changed between runs. All variants run in turn in one process, so

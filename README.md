@@ -10,6 +10,10 @@ Call [Blood](https://github.com/anomalyco/blood) code from React Native as a nor
 > **Planned (not built yet):** async/Promises, callbacks/events, a markdown example
 > app, and web (wasm). `blood-rn` is not on npm yet. See [docs/known-issues.md](docs/known-issues.md).
 >
+> **App Store:** Blood's iOS libraries import the private Apple symbols `__ulock_wait` and `__ulock_wake`
+> ([Blood #2856](https://github.com/anomalyco/blood/issues/2856)); the example app's final binary does too (checked with `nm -u`).
+> **It is not yet safe to assume that an app built on this passes App Store review.** Nothing has been submitted.
+>
 > **Platforms:** iOS (arm64) and **Android arm64 only** (Blood has no other Android target; x86_64 emulators run it
 > through translation). Everything was tested on the iOS Simulator and an emulator: **call times on a real phone have not
 > been measured**, and Android emulator timings are unexplained.

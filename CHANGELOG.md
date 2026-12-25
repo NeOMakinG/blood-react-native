@@ -7,6 +7,9 @@ generated code and the interface JSON.
 
 The first version with a generator. Milestones M0 to M3 and M5 are done; M4 (async and callbacks) is not.
 
+**Not yet safe to assume that an iOS app built on this passes App Store review:** Blood's iOS libraries, and the final
+binary of the example app, import the private symbols `__ulock_wait` and `__ulock_wake` (Blood issue #2856).
+
 It needs Blood 0.0.22, Nitro 0.37.2 and Expo SDK 57 ([docs/pinned-versions.md](docs/pinned-versions.md)). It was tested on an Android
 emulator and the iOS Simulator, not on real phones.
 
@@ -61,7 +64,7 @@ emulator and the iOS Simulator, not on real phones.
 - Android is arm64-v8a only. x86_64 emulators have to translate it. There is no simulator build for Intel Macs, and no support for iOS 16.
 - The time of a call on Android is not known: the numbers of the translated emulator are unexplained, and no phone was measured.
 - The fields of a Blood error reach JS only as text.
-- iOS libraries import the private symbols `__ulock_wait` and `__ulock_wake`
+- iOS libraries import the private symbols `__ulock_wait` and `__ulock_wake`, and so does the final app binary (checked with `nm -u`); not yet safe to assume that App Store review passes
   ([#2856](https://github.com/anomalyco/blood/issues/2856)). What App Review says to that is not known.
 - Two Blood libraries in one program were tested on Linux, not in an app.
 - A service can have about 160 operations.

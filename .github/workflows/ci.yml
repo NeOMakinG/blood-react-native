@@ -75,6 +75,11 @@ jobs:
           test -z "$(git status --porcelain -- nitrogen)"
       - name: C++ glue tests
         run: examples/hello-module/tests/run.sh
+      - name: the baseline module the app compares against builds its types
+        run: |
+          cd bench/cpp-nitro
+          npm ci
+          npm run specs
       - name: the app typechecks
         run: |
           cd examples/app

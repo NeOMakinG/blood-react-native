@@ -9,6 +9,10 @@ Call [Blood](https://github.com/anomalyco/blood) code from React Native as a nor
 > [examples/hello-module](examples/hello-module) with an in-app self-test (run on the simulator and emulator) in the [example app](examples/app).
 > **Planned (not built yet):** async/Promises, callbacks/events, a markdown example
 > app, and web (wasm). `blood-rn` is not on npm yet. See [docs/known-issues.md](docs/known-issues.md).
+>
+> **Platforms:** iOS (arm64) and **Android arm64 only** (Blood has no other Android target; x86_64 emulators run it
+> through translation). Everything was tested on the iOS Simulator and an emulator: **call times on a real phone have not
+> been measured**, and Android emulator timings are unexplained.
 
 ```
 TS/JS -> JSI -> C++ glue (Nitro HybridObject) -> C ABI -> Blood (.a on iOS, .so on Android)
@@ -54,15 +58,17 @@ cd ../my-app                        # an Expo SDK 57 app; make one with:
 echo "install-links=true" >> .npmrc # npm copies local modules, instead of linking them
 npm install --save-exact react-native-nitro-modules@0.37.2
 npm install --install-links ../my-sensor     # then add "my-sensor" to the plugins of app.json
-npx expo prebuild                   # only if the app already has android/ or ios/: applies the plugin
+npx expo prebuild --no-clean        # only if the app already has android/ or ios/: applies the plugin
+                                    # (plain `expo prebuild` clears those folders and deletes your own native edits)
 npx expo run:android --all-arch     # or: npx expo run:ios
 ```
 
-Edit `my-sensor/blood/main.blood`, then build it and install the new copy. `npm install` alone says "up to date" and keeps
+Edit `my-sensor/blood/main.blood`, then build it and install the new copy (until `blood-rn all` succeeds, `blood check` and
+`blood test` complain about the old generated code, for example "no method `rn_add`": run `blood-rn all` first). `npm install` alone says "up to date" and keeps
 the old one:
 
 ```sh
-(cd ../my-sensor && blood-rn all)
+(cd ../my-sensor && blood-rn all)   # on a Mac without the Android NDK: blood-rn all --platform ios
 npm uninstall my-sensor && npm install --install-links ../my-sensor
 npx expo run:android --all-arch     # rebuild the app (or: npx expo run:ios)
 ```
@@ -70,6 +76,24 @@ npx expo run:android --all-arch     # rebuild the app (or: npx expo run:ios)
 `main.blood` and `blood-rn.json` are the only files you write; [docs/packaging.md](docs/packaging.md) explains the others.
 Function names that are keywords in C++ or JavaScript (`double`, `delete`, ...) are refused with a message; rename them in Blood.
 Blood's own help: `blood guide std`.
+
+**Types.** Scalars, `bool`, `str` and `[u8]` bytes work as they are. `Vec<T>` and `Option<T>` work over those types. Your own `struct` and fieldless `enum` need
+`@derive(bind.Pack)` on the type (comparing enum values with `==` in Blood also needs `Eq`); see [docs/type-mapping.md](docs/type-mapping.md):
+
+```blood
+@derive(bind.Pack, Eq)
+pub enum Tier { Low, High }
+
+@derive(bind.Pack)
+pub struct Item { id: u32, name: str, score: f64 }
+
+@derive(rn.Module)
+pub service Items {
+    fn top(items: Vec<Item>, n: u32) -> Vec<str>      // JS: top([{ id: 1, name: 'a', score: 2.5 }], 3): string[]
+    fn tier(score: f64) -> Option<Tier>               // JS: 'Low' | 'High' | undefined
+    fn xor_bytes(data: [u8], key: u8) -> Vec<u8>      // JS: xorBytes(data: ArrayBuffer, key: number): ArrayBuffer   (pass `view.buffer` for a typed array)
+}
+```
 
 **Use it from TypeScript** (names come from your service; this is the shape for the sample):
 
@@ -88,7 +112,8 @@ try {
 
 A Blood error's fields reach JS only as text in `e.message`.
 
-**The example app**, which shows a self-test of every supported type, the error cases and a trap:
+**The example app**, which runs a self-test of the main types, the errors and a trap in the app. Every supported type is tested on the
+computer instead, against the real Blood library ([native.test.ts](packages/cli/test/native.test.ts)):
 
 ```sh
 cd examples/hello-module && npm ci && blood-rn all    # --platform android or ios for only one
@@ -98,6 +123,19 @@ npx expo run:android --all-arch     # or: npx expo run:ios
 
 See [examples/README.md](examples/README.md) for requirements and
 [packages/cli/README.md](packages/cli/README.md) for the CLI.
+
+## Documentation
+
+- [Architecture](docs/architecture.md): from a Blood service to a call in the app, and which files are generated
+- [Type mapping](docs/type-mapping.md): Blood, C and TypeScript types, ranges, copies, refused types
+- [Errors](docs/errors.md): `BloodError`, `BloodTrap`, wrong arguments, what a trap leaves behind
+- [Threading](docs/threading.md): what runs where, and what is not supported yet
+- [Packaging](docs/packaging.md): the files of a module, and how an app installs it
+- [CLI](packages/cli/README.md): commands and `blood-rn.json`
+- [Interface JSON and C ABI](docs/interface-schema.md)
+- [Pinned versions](docs/pinned-versions.md) and [known issues](docs/known-issues.md)
+- [Why Nitro (ADR 0001)](docs/adr/0001-nitro-over-turbomodule.md)
+- [Contributing](CONTRIBUTING.md) and [changelog](CHANGELOG.md)
 
 ## Numbers
 
@@ -111,7 +149,7 @@ the comparison with hand-written Nitro C++ and with craby (Rust), lines of code,
 | greet("World") | 58 ns | 126 ns | 196 ns |
 | fnv1a over 1 MiB | 45.4 ms | 1.001 ms | 1.002 ms |
 
-Heavy byte work (the hash) matches hand-written C++ (native code beats JS there); tiny calls cost about 20-100 ns more than
+Heavy byte work (the hash) matches hand-written C++ (native code beats JS there); tiny calls cost about 18-70 ns more than
 C++ and are slower than plain JS, so batch work. The case for this bridge is generated typed marshaling of Blood
 services, not speed or safety versus Rust. **craby (Rust) still has the more mature scaffolding and ecosystem**: it is on npm, also creates
 an example app, and builds all four Android ABIs and the Intel simulator. Since milestone M5 `blood-rn` generates the packaging too:

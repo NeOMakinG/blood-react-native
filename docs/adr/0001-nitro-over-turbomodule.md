@@ -29,6 +29,6 @@ Use **Nitro** (`react-native-nitro-modules`, pinned to 0.37.2). Our generator em
 - We do not hand-write JSI glue or platform registration. Nitro owns that surface.
 - Errors reach JS as plain `Error` with a message; we add typed errors in the TS wrapper by
   encoding an error code in the message prefix.
-- Nitro `main` (1.0 alpha) has breaking changes. We pin 0.37.2 and track migration in `docs/pinned-versions.md`.
+- Nitro `main` (1.0 alpha) has breaking changes. We pin 0.37.2 and track migration in [pinned-versions.md](../pinned-versions.md).
 - New Architecture only, and a development build is required (no Expo Go). We ship an Expo config plugin for the Android and iOS build settings.
 - Risk: single-maintainer upstream. Mitigation: the Blood C ABI and the interface description stay independent of Nitro, so the glue can be swapped.

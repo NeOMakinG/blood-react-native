@@ -4,8 +4,8 @@ Turns a Blood service that has `@derive(rn.Module)` into a React Native module t
 
 The author writes the service and `blood-rn.json`. The CLI writes the binding (Blood exports, C++ class, Nitro spec,
 TypeScript wrapper) and the packaging (`package.json`, Gradle, CMake, podspec, Expo config plugin), and builds the Blood
-library. [examples/hello-module](../../examples/hello-module) is its output, and
-[docs/packaging.md](../../docs/packaging.md) explains what each file is for and how an app installs the module.
+library. [examples/hello-module](https://github.com/NeOMakinG/blood-react-native/blob/main/examples/hello-module) is its output, and
+[docs/packaging.md](https://github.com/NeOMakinG/blood-react-native/blob/main/docs/packaging.md) explains what each file is for and how an app installs the module.
 
 ```sh
 npm ci && npm run build && npm link     # once, here: blood-rn is not on npm yet
@@ -33,7 +33,7 @@ newer, comes from `ANDROID_NDK_HOME`, or else from `ANDROID_HOME`.
 newer on `PATH` (as `clang-<version>` or `clang`) and `BLOOD_CC` is not set.
 
 `main` of the Blood package must print `<Service>.rn_interface()` when it gets `--rn-interface`. The JSON is described in
-[docs/interface-schema.md](../../docs/interface-schema.md).
+[docs/interface-schema.md](https://github.com/NeOMakinG/blood-react-native/blob/main/docs/interface-schema.md).
 
 ## blood-rn.json
 
@@ -95,7 +95,7 @@ have version 1 or 2.
 
 ## Usage in an app
 
-For [examples/hello-module](../../examples/hello-module):
+For [examples/hello-module](https://github.com/NeOMakinG/blood-react-native/blob/main/examples/hello-module):
 
 ```ts
 import { hello, BloodError, BloodTrap, type Point } from 'blood-hello'
@@ -119,8 +119,8 @@ throws `BloodTrap` (`code`). The fields of an error are only text in `message`: 
 `EmptyText`, but no property `length`. If the error itself is lost, for example because memory ran out, `type` is
 `Unknown`. Two types do not come from the service: `OutOfMemory`, and `BadArgument` for malformed packed
 bytes, which the wrapper never sends. An argument that does not fit its type throws another `Error`: a
-`TypeError` from the wrapper inside lists, options, structs and enums, an `Error` from C++ or Nitro
-elsewhere.
+`TypeError` from the wrapper for an `ArrayBuffer` and inside lists, options, structs and enums, an `Error` from
+C++ or Nitro elsewhere.
 
 ## Refused names
 
@@ -138,7 +138,7 @@ These are refused:
 | two that are equal in camelCase | operations; parameters of one operation; fields of one struct | `get_1` and `get1` |
 
 The camelCase form counts, also of the module: `Delete` is refused, because the wrapper would export it as `delete`. Fields of a struct
-may be keywords. The full lists are in [src/names.ts](src/names.ts).
+may be keywords. The full lists are in [src/names.ts](https://github.com/NeOMakinG/blood-react-native/blob/main/packages/cli/src/names.ts).
 
 ## Development
 

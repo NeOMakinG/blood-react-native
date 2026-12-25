@@ -16,3 +16,5 @@ Pods/
 # local
 .env*
 *.tgz
+# copied from the root by prepack
+packages/cli/LICENSE

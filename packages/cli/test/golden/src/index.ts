@@ -43,8 +43,24 @@ const $PATTERN = /^(?:[\w.]+\(\.\.\.\): )?\[(?:blood:(\w+)|blood-trap:(-?\d+))\]
 function $typed(error: unknown): unknown {
   const match = error instanceof Error ? $PATTERN.exec(error.message) : null
   if (match === null) return error
-  const [, type, code, message = ''] = match
+  const [, type, code, escaped = ''] = match
+  // Nitro would cut the message at a NUL, so the C++ glue escapes it, and the backslash.
+  const message = escaped.replace(/\\([\\0])/g, (_, c) => (c === '0' ? '\0' : '\\'))
   return type === undefined ? new BloodTrap(Number(code), message) : new BloodError(type, message)
+}
+
+// This getter throws for every object that is not really an ArrayBuffer.
+const $byteLength = Object.getOwnPropertyDescriptor(ArrayBuffer.prototype, 'byteLength')!.get!
+
+// Release builds of Nitro cast the argument to an ArrayBuffer without a check.
+function $buffer(value: ArrayBuffer, name: string): ArrayBuffer {
+  try {
+    $byteLength.call(value)
+  } catch {
+    const hint = ArrayBuffer.isView(value) ? ', not a view of one: pass view.buffer, or a copy if the view is only a part of it' : ''
+    throw new TypeError(`${name}: expected an ArrayBuffer${hint}`)
+  }
+  return value
 }
 
 function $writePoint($w: $Writer, $value: Point, $name: string): void {
@@ -83,7 +99,7 @@ export const hello = {
 
   fnv1a(data: ArrayBuffer): number {
     try {
-      return $native.fnv1a(data)
+      return $native.fnv1a($buffer(data, 'data'))
     } catch ($error) {
       throw $typed($error)
     }
@@ -107,7 +123,7 @@ export const hello = {
 
   reverse(data: ArrayBuffer): ArrayBuffer {
     try {
-      return $native.reverse(data)
+      return $native.reverse($buffer(data, 'data'))
     } catch ($error) {
       throw $typed($error)
     }

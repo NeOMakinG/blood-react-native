@@ -164,6 +164,12 @@ test('every type, with custom names and paths: compiles and runs', options, asyn
   }
   assert.equal(types.echoU64(2n ** 64n - 1n), 2n ** 64n - 1n)
   assert.throws(() => types.echoU64(-1n), /bigint out of range/)
+  // An f32 parameter and an f32 in a packed list round the same way: like Math.fround, to an infinity beyond the range.
+  for (const value of [1e300, -1e300, NaN, 3.4028235e38, 3.4028235677973362e38, 3.4028235677973366e38, 0.1, -0]) {
+    assert.equal(types.echoF32(value), Math.fround(value))
+    assert.equal(types.tryF32(value, false), Math.fround(value))
+    assert.equal(types.sumF32([value]), Math.fround(value) + 0)
+  }
 
   const rand = random(3)
   const list = <T>(below: number, make: () => T): T[] => Array.from({ length: rand(below) }, make)
@@ -208,6 +214,14 @@ test('every type, with custom names and paths: compiles and runs', options, asyn
   assert.equal(types.allTrue([true, true], new ArrayBuffer(3), 5n), true)
   assert.equal(types.allTrue([true, false], new ArrayBuffer(3), 5n), false)
   assert.equal(types.sumF32([0.5, 0.25]), 0.75)
+  assert.throws(() => types.allTrue([true], new Uint8Array(3), 5n), { name: 'TypeError', message: /^data: expected an ArrayBuffer, not a view/ })
+  assert.throws(() => types.tryBytes('text', false), { name: 'TypeError', message: 'data: expected an ArrayBuffer' })
+  assert.throws(() => types.describe(1, '', 2, undefined, true, 0.5), { name: 'TypeError', message: 'd: expected an ArrayBuffer' })
+  // Nitro reads the message of an exception as a C string, and so does addon.hpp.
+  for (const text of ['a\0b', '\0', '\0\0é\0', '\\', '\\0', '\\\0', 'C:\\new\\0', `${'x'.repeat(300)}\0\\end`]) {
+    assert.equal(types.tryStr(text, false), text)
+    assert.throws(() => types.tryStr(text, true), { name: 'BloodError', type: 'Refused', message: `Refused { reason: ${text} }` })
+  }
   assert.deepEqual(types.firstData([new Uint8Array([7, 8]).buffer]), new Uint8Array([7, 8]).buffer)
   assert.equal(types.checkList([1, 2]), undefined)
   assert.throws(() => types.checkList([1, 2, 3]), { type: 'Refused', message: 'Refused { reason: 3 items }' })

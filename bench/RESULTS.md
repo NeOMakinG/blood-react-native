@@ -25,7 +25,9 @@ own app, same cases and counts, same simulator, independent session; its harness
 Blood on the raw generated Nitro object (without the generated TypeScript wrapper): noop 60 ns, add 75 ns.
 
 Reading it:
-- **The generated wrapper costs ~30 ns per call** (try/catch for typed errors and argument handling); the glue itself is on par with
+- **The generated wrapper costs ~30 ns per call for `noop` and `add`** (the `try`/`catch` for typed errors). Only these two were measured
+  with and without it, so this holds for scalars, not for structs, enums, lists and options, which the wrapper also packs and unpacks. Its
+  check of `ArrayBuffer` arguments is newer than these numbers and not in them. For the same two calls the glue itself is on par with
   hand-written C++. On greet (+70 ns) the extra is UTF-8 handling and the buffered result protocol.
 - **Heavy byte work is at parity or better**: the hash is identical to C++ (it is compiler-bound), and `reverse` of 1 MiB
   is faster than the C++ baseline in this app, but **do not read that as Blood beating C++**: the baseline is compiled by Xcode at its
@@ -44,9 +46,9 @@ Reading it:
 | | module code | packaging | total |
 |---|---|---|---|
 | Blood, 7 functions, before M5 | 50 | 359 (hand-written) | 409 |
-| Blood, since M5 (13 functions, structs, enums, lists...) | 92 | 11 (`blood-rn` generates the rest) | 103 |
+| Blood, since M5, **13 functions** with structs, enums, lists (not comparable to the 7-function rows) | 92 | 11 (`blood-rn` generates the rest) | 103 |
 | Nitro C++ | 85 | 316 (`nitrogen init` scaffolds most of it) | 401 |
-| Rust (craby) | 66 | 172 (`crabygen init` scaffolds it) | 238 |
+| Rust (craby), 7 functions | 66 | 172 (`crabygen init` scaffolds it) | 238 |
 
 Before M5 the Blood module carried a hand-copied 545-line copy of the bridge's `rn` library (Blood 0.0.22 takes no path dependency
 outside the workspace); since then `blood-rn sync` generates it into a gitignored folder, so it is not in the project. Milestone M5
@@ -90,7 +92,7 @@ the cause and cannot without a physical arm64 device. **Treat Android call laten
 
 ## Verdict so far
 
-On the iOS Simulator the generated bridge matches hand-written C++ on the hash and is 18-70 ns slower per call on tiny calls (wrapper ~30 ns). The case for it
+On the iOS Simulator the generated bridge matches hand-written C++ on the hash and is 18-70 ns slower per call on tiny calls (the wrapper is ~30 ns of that for `noop` and `add`). The case for it
 is typed marshaling of structs, enums, lists, options, errors and 64-bit ints from one Blood service (not benchmarked here:
 that path packs and unpacks in generated TypeScript), not speed and not safety versus Rust. craby is ahead today on the
-maturity of its scaffolding and on total size; since M5 it no longer is on the lines that the author keeps.
+maturity of its scaffolding and on total size; since M5 the lines that the author keeps are fewer for Blood (103 for 13 functions) than for craby (238 for 7 functions), a count that is not like for like: Blood's module code handles more functions, craby's packaging is scaffolded by its own tool.

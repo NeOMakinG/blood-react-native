@@ -105,7 +105,8 @@ used inside a list the text is ``no impl of the required trait for `app.Color` `
 | list, option, struct, enum ("packed") | `(const uint8_t *p, size_t n)`, one packed value | buffered, one packed value |
 
 `<prefix>` is the module's symbol prefix, `<rt>` the `--rt-prefix` the library was built with
-(`blood` without one). Give every library its own: see "Several Blood libraries in one app".
+(`blood` without one). Give every library its own: see
+[Several Blood libraries in one app](#several-blood-libraries-in-one-app).
 
 ## Direct and buffered functions
 
@@ -229,7 +230,7 @@ extern int32_t aa_rt_cdylib_last_trap(void);
 ```
 
 Each library then has its own runtime, trap record and stored results; a thread enters and leaves
-each one separately. tests/two-libs/run.sh checks this. What goes wrong without it: known-issues.md.
+each one separately. [tests/two-libs/run.sh](../tests/two-libs/run.sh) checks this. What goes wrong without it: [known-issues.md](known-issues.md).
 
 ## JS names
 

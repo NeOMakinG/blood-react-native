@@ -39,6 +39,7 @@ Options:
   --out <dir>          generate: output directory (default: the directory of the configuration)
   --check              generate: write nothing, exit with 1 if a file is missing or out of date
   -h, --help           Show this help
+  -v, --version        Show the version
 `
 
 /** Wrong command line: exit code 2. */
@@ -52,6 +53,7 @@ const OPTIONS = {
   platform: { type: 'string' },
   'no-install': { type: 'boolean' },
   help: { type: 'boolean', short: 'h' },
+  version: { type: 'boolean', short: 'v' },
 } as const
 
 /** The options that each command takes. */
@@ -68,6 +70,11 @@ function main(argv: string[]): number {
   const { command, dir, options } = parseCommandLine(argv)
   if (options.help === true) {
     process.stdout.write(HELP)
+    return 0
+  }
+  if (options.version === true) {
+    const manifest = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version: string }
+    process.stdout.write(`blood-rn ${manifest.version}\n`)
     return 0
   }
   if (command === 'init') {
@@ -119,7 +126,7 @@ function main(argv: string[]): number {
 function parseCommandLine(argv: string[]) {
   const { values: options, positionals } = parse(argv)
   const [command, ...rest] = positionals
-  if (options.help === true) return { command, dir: undefined, options }
+  if (options.help === true || options.version === true) return { command, dir: undefined, options }
   if (command === undefined) throw new UsageError('missing command')
   const allowed = Object.hasOwn(COMMANDS, command) ? COMMANDS[command] : undefined
   if (allowed === undefined) throw new UsageError(`unknown command "${command}"`)

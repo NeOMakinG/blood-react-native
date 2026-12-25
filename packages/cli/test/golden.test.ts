@@ -43,6 +43,7 @@ test('functions that return nothing, custom paths and dotted namespaces', () => 
   assert.ok(glue.includes('namespace margelo::nitro::acme::hello {'))
   assert.ok(!glue.includes('ArrayBuffer'))
   assert.ok(!out.has('src/codec.ts') && !index.includes('codec'), 'nothing is packed')
+  assert.ok(!index.includes('$buffer'), 'no bytes to check')
 })
 
 test('64-bit integers, nested types, and types that cross only one way', () => {
@@ -106,7 +107,49 @@ test('the generated index.ts turns glue messages into typed errors', async (t) =
     assert.equal(trap.message, 'integer overflow')
   }
 
+  // The glue escapes NUL and backslash, because Nitro reads the message as a C string.
+  assert.equal(thrown('Hello.checkedDiv(...): [blood:DivByZero] a\\0b \\\\0 \\\\\\0 c:\\\\n\\\\').message, 'a\0b \\0 \\\0 c:\\n\\')
+  assert.equal(thrown('[blood-trap:3] a\\0b\\\\').message, 'a\0b\\')
+
   const other = thrown('Hello.checkedDiv(...): a: expected a 32-bit integer, not [blood:X] y')
   assert.equal(other.constructor, Error)
   assert.equal(other.message, glueMessage)
+})
+
+test('the generated index.ts passes only real ArrayBuffers to Nitro, which does not check them in release builds', async (t) => {
+  const passed: unknown[] = []
+  const { hello, BloodError } = await importWrapper(t, join(GOLDEN, 'src'), {
+    fnv1a: (data: unknown) => passed.push(data),
+    reverse: (data: unknown) => passed.push(data),
+  })
+  const view = new Uint8Array([1, 2, 3])
+  const refuses = (value: unknown, message: string) => {
+    for (const call of [() => hello.fnv1a(value), () => hello.reverse(value)]) {
+      assert.throws(call, (e) => {
+        assert.ok(e instanceof TypeError && !(e instanceof BloodError))
+        assert.equal(e.message, message)
+        return true
+      })
+    }
+  }
+  for (const value of [view, view.subarray(1), new Float64Array(2), Buffer.from('abc'), new DataView(view.buffer)]) {
+    refuses(value, 'data: expected an ArrayBuffer, not a view of one: pass view.buffer, or a copy if the view is only a part of it')
+  }
+  const inherits = Object.create(ArrayBuffer.prototype) as unknown
+  const pretends = { byteLength: 3, constructor: ArrayBuffer, [Symbol.toStringTag]: 'ArrayBuffer' }
+  const others = [undefined, null, 'text', '', 3, 3n, true, {}, [1, 2], () => 1, inherits, pretends, new SharedArrayBuffer(3)]
+  for (const value of others) refuses(value, 'data: expected an ArrayBuffer')
+  assert.deepEqual(passed, [], 'Nitro got none of them')
+
+  for (const value of [view.buffer, new ArrayBuffer(0)]) {
+    hello.fnv1a(value)
+    hello.reverse(value)
+    assert.deepEqual(passed.splice(0).map((p) => p === value), [true, true], 'the same object, not a copy')
+  }
+})
+
+test('every bytes parameter is checked, under its JS name', () => {
+  const params = ['raw_data', 'n', 'key'].map((name) => ({ name, type: name === 'n' ? 'u32' : 'bytes' }))
+  const index = files(helloConfig(), helloInterface([fn('mix', { params })])).get('src/index.ts') ?? ''
+  assert.ok(index.includes("$native.mix($buffer(rawData, 'rawData'), n, $buffer(key, 'key'))"))
 })

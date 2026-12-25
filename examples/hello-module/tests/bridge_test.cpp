@@ -99,6 +99,14 @@ static void invalidUtf8() {
   EQUAL(bridge::toValidUtf8("\xFF" + edges + "\xFF"), r + edges + r);
 }
 
+static void escapes() {
+  EQUAL(bridge::escaped(""), "");
+  EQUAL(bridge::escaped("plain: \n \xC3\xAB"), "plain: \n \xC3\xAB");
+  EQUAL(bridge::escaped(std::string("\0a\0", 3)), "\\0a\\0");
+  EQUAL(bridge::escaped("\\"), "\\\\");
+  EQUAL(bridge::escaped("\\0"), "\\\\0");  // not the same as an escaped NUL
+}
+
 static void bytes() {
   for (size_t size : {size_t(0), size_t(1), size_t(255), size_t(256), size_t(257), size_t(3) << 20}) {
     std::vector<uint8_t> in = pattern(size);
@@ -178,7 +186,7 @@ static void traps() {
 }
 
 int main() {
-  const auto all = [] { scalars(); integerRanges(); strings(); invalidUtf8(); bytes(); errors(); packed(); traps(); };
+  const auto all = [] { scalars(); integerRanges(); strings(); invalidUtf8(); escapes(); bytes(); errors(); packed(); traps(); };
   all();
   std::thread(all).join();
   std::printf(failures ? "%d check(s) failed\n" : "hello glue: all checks passed\n", failures);

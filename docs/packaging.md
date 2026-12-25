@@ -159,13 +159,13 @@ Then add the module to `app.json`:
 ```
 
 ```sh
-npx expo prebuild                 # only if the app already has android/ or ios/
+npx expo prebuild --no-clean      # only if the app already has android/ or ios/ (plain prebuild deletes your own native edits)
 npx expo run:android --all-arch
 npx expo run:ios
 ```
 
 `expo run` creates the native projects if there are none, and applies the plugin then. It does not apply a new plugin to
-projects that exist, so run `expo prebuild` once after adding it. Without `--all-arch`, Expo builds for the ABI of the connected emulator or device, and overrides the setting of the plugin.
+projects that exist, so run `expo prebuild --no-clean` once after adding it (plain `expo prebuild` clears `android/` and `ios/` and deletes your own native changes). Without `--all-arch`, Expo builds for the ABI of the connected emulator or device, and overrides the setting of the plugin.
 
 ### Using it
 

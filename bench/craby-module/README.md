@@ -123,7 +123,8 @@ Counted by [`bench/loc/count.sh`](../loc/count.sh), which also has the numbers f
 
 ## Developer experience
 
-- craby is ahead on setup: `init` writes all packaging, and one command builds every target. hello-module has no scaffold yet.
+- Both have a scaffold: `crabygen init`, and since milestone M5 `blood-rn init`. Both write the packaging, and one command builds every
+  target. craby is still ahead on setup: it is on npm, and it builds four Android ABIs and the Intel simulator.
 - craby starts from a TypeScript spec and the author implements a Rust trait, so the compiler finds a missing function.
   hello-module starts from the Blood code and generates the TypeScript.
 - hello-module is ahead on types: integers, typed errors and overflow need no code from the author.

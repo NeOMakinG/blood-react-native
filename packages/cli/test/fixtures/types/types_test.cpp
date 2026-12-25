@@ -58,7 +58,17 @@ int main() {
   number("f32", &HybridTypes::echoF32, &HybridTypes::tryF32, {0.5, -1.25, 16777216, INFINITY});
   number("f64", &HybridTypes::echoF64, &HybridTypes::tryF64, {0.1, -1e300, 5e-324, 9007199254740993.0, -INFINITY});
   CHECK(types.echoF32(0.1) == static_cast<double>(0.1f));
-  CHECK(std::isnan(types.echoF64(NAN)) && std::isnan(types.tryF32(NAN, false)));
+  // Beyond the range of float: the nearest one, which is an infinity from halfway between FLT_MAX and 2^128.
+  const double max = std::numeric_limits<float>::max(), halfway = 0x1.ffffffp127;
+  for (double sign : {1.0, -1.0}) {
+    for (double value : {1e300, std::numeric_limits<double>::max(), halfway, double(INFINITY)}) {
+      CHECK(types.echoF32(sign * value) == sign * INFINITY && types.tryF32(sign * value, false) == sign * INFINITY);
+    }
+    for (double value : {max, std::nextafter(max, INFINITY), std::nextafter(halfway, 0)}) {
+      CHECK(types.echoF32(sign * value) == sign * max && types.tryF32(sign * value, false) == sign * max);
+    }
+  }
+  CHECK(std::isnan(types.echoF64(NAN)) && std::isnan(types.echoF32(NAN)) && std::isnan(types.tryF32(NAN, false)));
   for (bool value : {true, false}) CHECK(types.echoBool(value) == value && types.tryBool(value, false) == value);
   CHECK(thrown([] { types.tryBool(true, true); }) == "[blood:Refused] Refused { reason: bool }");
 
@@ -87,6 +97,9 @@ int main() {
     CHECK((std::vector<uint8_t>(out->data(), out->data() + out->size()) == bytes));
     CHECK(thrown([&] { types.tryBytes(in, true); }) == "[blood:Refused] Refused { reason: bytes }");
   }
+
+  // what() has to survive as a C string: a NUL and a backslash are escaped.
+  CHECK(thrown([] { types.tryStr(std::string("a\0b\\0", 5), true); }) == "[blood:Refused] Refused { reason: a\\0b\\\\0 }");
 
   std::vector<uint8_t> three(3);
   const auto data = ArrayBuffer::wrap(three.data(), three.size(), nullptr);

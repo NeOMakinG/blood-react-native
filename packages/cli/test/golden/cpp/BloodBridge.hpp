@@ -39,6 +39,15 @@ T toInt(double value, const char* name) {
   return static_cast<T>(value);
 }
 
+// Rounds as Math.fround does: to an infinity beyond the range of float, where the cast alone is undefined.
+inline float toF32(double value) {
+  constexpr float max = std::numeric_limits<float>::max();
+  if (std::abs(value) <= max || std::isnan(value)) return static_cast<float>(value);
+  // Halfway between max and 2^128: anything smaller is nearer to max.
+  const float size = std::abs(value) < 0x1.ffffffp127 ? max : std::numeric_limits<float>::infinity();
+  return value < 0 ? -size : size;
+}
+
 // Replaces invalid UTF-8 with U+FFFD, one for each longest part of a sequence, as JS does.
 inline std::string toValidUtf8(std::string text) {
   std::string fixed;
@@ -70,6 +79,18 @@ inline std::string toValidUtf8(std::string text) {
   return fixed.append(text, copied, std::string::npos);
 }
 
+// Nitro reads what() as a C string, where a NUL would end the message. So a NUL becomes \0, and a
+// backslash becomes two; the generated index.ts turns them back.
+inline std::string escaped(const std::string& text) {
+  std::string out;
+  out.reserve(text.size());
+  for (const char c : text) {
+    if (c == '\\' || c == '\0') out += '\\';
+    out += c == '\0' ? '0' : c;
+  }
+  return out;
+}
+
 // A trapped call returns 0, which can also be a valid result. So call this right after every call
 // into Blood, on the same thread, before using what it returned.
 inline void checkTrap() {
@@ -77,7 +98,7 @@ inline void checkTrap() {
   if (code == 0) [[likely]] return;
   const char* text = ::bhello_rt_last_trap_msg();
   std::string message = text == nullptr ? "unknown trap" : text;  // the next call can overwrite it
-  throw std::runtime_error("[blood-trap:" + std::to_string(code) + "] " + toValidUtf8(std::move(message)));
+  throw std::runtime_error("[blood-trap:" + std::to_string(code) + "] " + escaped(toValidUtf8(std::move(message))));
 }
 
 // Throws the error of the call that just failed on this thread.
@@ -95,7 +116,7 @@ inline void checkTrap() {
   // "<error type>: <text>"
   const size_t colon = message.find(": ");
   if (colon == std::string::npos) throw std::runtime_error("[blood:Unknown] unknown Blood error");
-  throw std::runtime_error("[blood:" + message.substr(0, colon) + "] " + toValidUtf8(message.substr(colon + 2)));
+  throw std::runtime_error("[blood:" + message.substr(0, colon) + "] " + escaped(toValidUtf8(message.substr(colon + 2))));
 }
 
 // The buffered functions: call(out, cap) returns the size of the result, or FAILED. A result larger

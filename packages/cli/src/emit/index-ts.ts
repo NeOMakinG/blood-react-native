@@ -52,14 +52,33 @@ const $PATTERN = /^(?:[\\w.]+\\(\\.\\.\\.\\): )?\\[(?:blood:(\\w+)|blood-trap:(-
 function $typed(error: unknown): unknown {
   const match = error instanceof Error ? $PATTERN.exec(error.message) : null
   if (match === null) return error
-  const [, type, code, message = ''] = match
+  const [, type, code, escaped = ''] = match
+  // Nitro would cut the message at a NUL, so the C++ glue escapes it, and the backslash.
+  const message = escaped.replace(/\\\\([\\\\0])/g, (_, c) => (c === '0' ? '\\0' : '\\\\'))
   return type === undefined ? new BloodTrap(Number(code), message) : new BloodError(type, message)
 }
 
-${model.types.map((type) => emitCodec(type, enums)).join('')}export const ${model.objectName} = {
+${model.functions.some((fn) => fn.params.some((p) => p.type === 'bytes')) ? BUFFER : ''}${model.types.map((type) => emitCodec(type, enums)).join('')}export const ${model.objectName} = {
 ${model.functions.map((fn) => emitFn(fn, enums)).join('\n')}}
 `
 }
+
+/** Not `instanceof`: that also accepts an object that only inherits from ArrayBuffer. */
+const BUFFER = `// This getter throws for every object that is not really an ArrayBuffer.
+const $byteLength = Object.getOwnPropertyDescriptor(ArrayBuffer.prototype, 'byteLength')!.get!
+
+// Release builds of Nitro cast the argument to an ArrayBuffer without a check.
+function $buffer(value: ArrayBuffer, name: string): ArrayBuffer {
+  try {
+    $byteLength.call(value)
+  } catch {
+    const hint = ArrayBuffer.isView(value) ? ', not a view of one: pass view.buffer, or a copy if the view is only a part of it' : ''
+    throw new TypeError(\`\${name}: expected an ArrayBuffer\${hint}\`)
+  }
+  return value
+}
+
+`
 
 /** Names of the enums; every other named type is a struct. */
 type Enums = ReadonlySet<string>
@@ -125,9 +144,10 @@ function readValue(type: ValueType, enums: Enums): string {
 }
 
 function emitFn(fn: FnModel, enums: Enums): string {
-  const args = fn.params.map((p) =>
-    isPacked(p.type) ? `$pack(($w) => ${write(p.type, p.jsName, p.jsName, enums)})` : p.jsName,
-  )
+  const args = fn.params.map((p) => {
+    if (isPacked(p.type)) return `$pack(($w) => ${write(p.type, p.jsName, p.jsName, enums)})`
+    return p.type === 'bytes' ? `$buffer(${p.jsName}, '${p.jsName}')` : p.jsName
+  })
   const call = `$native.${fn.jsName}(${args.join(', ')})`
   let result = call
   if (isPacked(fn.returns)) {

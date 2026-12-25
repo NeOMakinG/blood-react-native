@@ -263,3 +263,10 @@ test('extract never moves an exports.blood that the author took over (handWritte
   assert.equal(result.status, 0, result.stderr)
   assert.equal(readFileSync(join(dir, 'blood/exports.blood'), 'utf8'), mine)
 })
+
+test('--version prints the version of the package', (t) => {
+  const dir = tempDir(t)
+  const manifest = JSON.parse(readFileSync(join(PACKAGE, 'package.json'), 'utf8')) as { version: string }
+  const result = run(dir, ['--version'])
+  assert.deepEqual(result, { status: 0, stdout: `blood-rn ${manifest.version}\n`, stderr: '' })
+})

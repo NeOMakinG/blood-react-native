@@ -5,7 +5,7 @@ interface RawHello extends HybridObject<{ ios: 'c++'; android: 'c++' }> {
   sumAll(xs: ArrayBuffer): bigint
 }
 
-/** Exercises every supported type and error path through the real native module. */
+/** The main types, the errors and a trap through the real native module. packages/cli/test/native.test.ts has every type. */
 export function runSelfTest(): string[] {
   const out: string[] = []
   let failed = 0
